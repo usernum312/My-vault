@@ -25,7 +25,7 @@ ui: preview-force
 ---
 ### [[Poem's|Sport Exercise]]
 Warm-up
-- 20 × 2
+- 30 × 2
 	- ![[Jumping Jack.mp4]]
 - 30 × 2
 	- <video controls=""><source src="https://static.vecteezy.com/system/resources/previews/008/954/619/watermarked/4k-animation-of-a-young-man-doing-sit-up-exercise-on-a-floor-mat-sit-up-workout-with-a-flat-boy-character-animated-regular-sit-up-exercise-with-a-man-character-4k-footage-free-video.mp4" type="video/mp4"></video>

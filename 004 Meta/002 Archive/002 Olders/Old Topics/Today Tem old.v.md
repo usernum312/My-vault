@@ -1,4 +1,5 @@
-# version zero
+# version one
+> Old and detailed version
 ```markdown
 ---
 Number of Pages (reading): 0
@@ -85,6 +86,43 @@ cssclasses:
 - [ ] <strong style='color: steelblue'>١٠ دقائق</strong> اداء [[Light exercise|رياضة خفيفة]] <!-- (@{{date}} after-sunset 50m) -->
 - [ ] <strong style='color: steelblue'>ثواني</strong> لذكر الله عند الاستيقاظ <!-- (@{{date}} 03:00 end:08:00) -->
 
+## [[Reward|مكافئة]] مقابل اداء المهام 
+## **(على الأقل مهمة محورية واثنتان أخرى)**
+```
+## Version three
+> Good, But it no longer suits my new needs and uses.
+```markdown
+---
+Number of Pages (reading):
+Number of Pages (Memorizing): 0
+ui: preview
+aliases:
+  - "{{HIJRI_DATE}}"
+icon: lucide-calendar-minus-2
+link pages:
+  - "[[Days MOC]]"
+  - "[[Tracker A]]"
+banner: https://images.unsplash.com/photo-1484480974693-6ca0a78fb36b?q=80&w=1472&auto=format&fit=crop&ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D
+cssclasses:
+  - metadata-no-plus
+  - rtl-everything
+  - zebra-tasks
+  - card
+---
+![[Automatically]]
+## مهام [[Dia - log - {{date}}|هذا اليوم]]
+- مهمة محورية
+- [ ] العمل على [[log - {{date}}|تعلم/مشروع --]]
+- قرآن
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> قراءة [[Quran|القرآن الكريم]] <!--   (@{{date}} after-isha 20m) -->
+- [ ] <strong style='color: steelblue'>٢٠ دقيقة</strong> حفظ [[Quran|القرآن الكريم]] <!-- (@{{date}} after-sunrise 40m) -->
+- مهام
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> جلسة [[Timelines|تأمل وتفكر]] <!-- (@{{date}} after-isha 60m) -->
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> قراءة [[003 Books|كتب مفيدة]] <!-- (@{{date}} after-asr 40m) -->
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> اداء [[Light exercise|رياضة خفيفة]] <!-- (@{{date}} after-sunrise 10m) -->
+- ![[My Goal#<span style="display none">section 1</span>]]
+
+![[أسئلة اليوم والليلة]]
 ## [[Reward|مكافئة]] مقابل اداء المهام 
 ## **(على الأقل مهمة محورية واثنتان أخرى)**
 ```

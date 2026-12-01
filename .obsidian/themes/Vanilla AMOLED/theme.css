@@ -31,4 +31,34 @@
   --collapse-icon-color-collapsed: var(--color-base-70);
   pre,.HyperMD-codeblock { background-color: var(--color-base-10) !important; }
 }
+.theme-light {
+	--color-base-00: #fffbf3;
+	--color-base-05: #fcf9f2;
+	--color-base-10: #f5efe2;
+	--color-base-20: #eaded0;
+	--color-base-25: #dfc8be;
+	--color-base-30: #e8dcc8;
+	--color-base-35: #c99b9b;
+	--color-base-40: #9B8B69;
+	--color-base-50: #9B6767;
+	--color-base-60: #964B4B;
+	--color-base-70: #8D5463;
+	--color-base-100: #771000;
+	--top-margin-icon: 10px;
+	--marker-color: var(--color-base-70);
+	--background-primary: var(--color-base-00);
+	--background-secondary: var(--color-base-05);
+	--titlebar-background: var(--color-base-00);
+	--titlebar-background-focused: var(--color-base-10);
+	--background-modifier-border: var(--color-base-25);
+	--hr-color: var(--color-base-60);
+	--hr-line-color: var(--color-base-60);
+	--hr-star-color: var(--color-base-100);
+	--neon-color: var(--hr-line-color);
+	--text-highlight-bg: #Fc9b9b50;
+  --text-selection-bg: var(--color-base-20)
+	--table-border-width: 2px;
+	--collapse-icon-color-collapsed: var(--color-base-70);
+	pre, .HyperMD-codeblock { background-color: var(--color-base-10) !important; }
+}
 .workspace-drawer.is-pinned .workspace-drawer-header-icon.mod-pin {color: var(--color-base-60);}

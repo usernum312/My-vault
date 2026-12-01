@@ -26,7 +26,6 @@ link pages:
   - "[[Content Creating Tools]]"
 aliases:
   - internet
-  - websites
   - tools
 Categories:
   - "[[Tool|Tool]]"

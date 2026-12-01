@@ -1,16 +1,17 @@
 ---
 icon: lucide-speech
-banner: https://cdn-images.dzcdn.net/images/cover/ecfee649615d9e9e8b200e1e2ed5c443/1200x1200-000000-81-0-0.webp
+banner: https://external-content.duckduckgo.com/iu/?u=https%3A%2F%2Ftse1.mm.bing.net%2Fth%2Fid%2FOIP.wzWNuYg1UkYrWXnQFCW_oQHaHa%3Fr%3D0%26pid%3DApi&f=1&ipt=5858ef4bf56ea24c5858a3fc6ef5daf06e7649ab38dec91ecd59e064b1c42e13&ipo=images
 cssclasses:
   - card
   - metadata-no-plus
   - cool-titles
   - rtl-everything
-banner_y: 62
+banner_y: 21
 aliases:
   - أذكار وأدعية
   - أدعية
   - أذكار
+  - اذكار وادعية
 link pages:
   - "[[Azkaru]]"
   - "[[Diny|Diny]]"
@@ -44,10 +45,10 @@ dv.el("div", `
 </div>
 `);
 ```
-
+![[Dorar Hadith]]
 ***
 
-![](https://www.youtube.com/embed/aS4uqz7XSJs?vq=hd1080)
+![](https://youtu.be/aS4uqz7XSJs?vq=hd1080) و ![](https://youtu.be/J-Hs6Btgdtk)
 
 ***
 

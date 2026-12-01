@@ -1,0 +1,118 @@
+:is(.dashboard, .dashboard-listed) {
+    font-family: inherit;
+    padding-left: 25px !important;
+    padding-right: 25px !important;
+    padding-top: 20px !important;
+}
+
+:is(.dashboard, .dashboard-listed) .markdown-preview-section {
+    max-width: 100%;
+}
+
+/* Title at top of the document */
+:is(.dashboard, .dashboard-listed) .markdown-preview-section .title {
+    top: 60px;
+    position: absolute;
+    font-size: 26pt !important;
+    font-weight: bolder;
+    letter-spacing: 8px;
+}
+
+:is(.dashboard, .dashboard-listed) h1 {
+    border-bottom-style: dotted !important;
+    border-width: 1px !important;
+    padding-bottom: 3px !important;
+}
+/* hide the dashboard dots */
+
+.dashboard .markdown-preview-section .list-bullet {
+    display: none !important;
+}
+
+:is(.dashboard, .dashboard-listed).markdown-rendered.show-indentation-guide :is(li > ul, li > ol)::before {
+    display: none !important;
+}
+
+:is(.dashboard, .dashboard-listed) .markdown-preview-section ul,
+:is(.dashboard, .dashboard-listed) .markdown-preview-section ol {
+    padding-left: 0 !important;
+    margin-left: 0 !important;
+}
+
+:is(.dashboard, .dashboard-listed) .markdown-preview-section li {
+    padding-left: 0 !important;
+    margin-left: 0 !important;
+}
+
+:is(.dashboard, .dashboard-listed) .markdown-preview-section ul:not(.dataview),
+:is(.dashboard, .dashboard-listed) .markdown-preview-section .internal-embed .markdown-preview-section ul:not(.dataview),
+:is(.dashboard, .dashboard-listed) .markdown-preview-section .internal-embed .internal-embed .markdown-preview-section ul:not(.dataview) {
+    display: flex !important;
+    flex-flow: row wrap !important;
+    column-gap: 20px !important;
+    row-gap: 8px !important;
+}
+
+:is(.dashboard, .dashboard-listed) .markdown-preview-section ul:not(.dataview) > li,
+:is(.dashboard, .dashboard-listed) .markdown-preview-section .internal-embed .markdown-preview-section ul:not(.dataview) > li,
+:is(.dashboard, .dashboard-listed) .markdown-preview-section .internal-embed .internal-embed .markdown-preview-section ul:not(.dataview) > li {
+    min-width: 250px !important;
+    width: 15% !important;
+    /*flex: 1 1 auto !important;*/
+}
+
+:is(.dashboard, .dashboard-listed) ul.dataview,
+:is(.dashboard, .dashboard-listed) .internal-embed .markdown-preview-section ul.dataview {
+    display: block !important;
+    list-style-type: disc !important;
+    padding-left: 40px !important;
+}
+
+:is(.dashboard, .dashboard-listed) .internal-embed:has(.markdown-preview-section) {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+:is(.dashboard, .dashboard-listed) .internal-embed .markdown-preview-section {
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+}
+
+:is(.dashboard, .dashboard-listed) .internal-embed .markdown-preview-section li:has(a[href*="youtube"]),
+:is(.dashboard, .dashboard-listed) li:has(a[href*="youtube"]) {
+    list-style: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+/* Article */
+.article {
+    font-family: inherit;
+    padding: 0px 20px;
+}
+
+.article :not(.banner-image *):is(img, iframe, video, .internal-embed, .external-embed) {
+    float: left;
+    height: auto;
+    margin-top: 21px;
+    padding: 0px 5px;
+    border-radius: 8px;
+    display: inline-block;
+    min-width: 40% !important;
+    max-width: 50% !important;
+}
+
+.article p, 
+.article .cm-line {
+    text-align: justify;
+}
+
+.article::after {
+    content: "";
+    clear: both;
+    display: table;
+}

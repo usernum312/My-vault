@@ -198,7 +198,7 @@ const TRANSLATIONS = {
 		wakeLock: "Try Wake Lock on mobile",
 		wakeLockDesc: "Best-effort: keep screen awake to improve background reliability",
 		keepAlive: "Keep running in background (mobile)",
-		keepAliveDesc: "Plays an inaudible silent loop so the OS does not suspend Obsidian, letting the Athan fire when you switch apps or lock the screen",
+		keepAliveDesc: "Plays an inaudible silent loop so the OS does not suspend Obsidian, letting the Athan fire when you switch apps or lock the screen, Note: Activation reduces the overall sound of the phone.",
 		fastingSection: "Fasting settings",
 		enableFasting: "Enable fasting alerts",
 		fastingWeekdays: "Choose weekdays for fasting:",
@@ -494,7 +494,7 @@ const TRANSLATIONS = {
 		wakeLock: "محاولة منع السكون (موبايل)",
 		wakeLockDesc: "محاولة إبقاء الشاشة تعمل لتحسين الموثوقية في الخلفية",
 		keepAlive: "الاستمرار في العمل بالخلفية (موبايل)",
-		keepAliveDesc: "يشغّل صوتاً صامتاً غير مسموع حتى لا يوقف النظام Obsidian، فيعمل الأذان عند الانتقال لتطبيق آخر أو إغلاق الشاشة",
+		keepAliveDesc: "يشغّل صوتاً صامتاً غير مسموع حتى لا يوقف النظام اوبسيديان، فيعمل الأذان عند الانتقال لتطبيق آخر أو إغلاق الشاشة، ملاحظة: ينقص التفعيل من الصوت العام للهاتف.",
 		fastingSection: "إعدادات الصيام",
 		enableFasting: "تفعيل تنبيهات الصيام",
 		fastingWeekdays: "اختر أيام الصيام الأسبوعية:",
@@ -6039,7 +6039,7 @@ const PRAYER_PANEL_CSS = `
 @media (max-width: 768px) {
     .prayer-row { padding: 12px 10px; }
     .prayer-panel-title { font-size: 20px; }
-    .prayer-panel-hijri { font-size: 16px; }
+    .prayer-panel-hijri { font-size: 15px; }
     .prayer-btn { min-width: 70px; padding: 8px 6px; font-size: 12px; }
 }
 
@@ -6052,7 +6052,7 @@ const PRAYER_PANEL_CSS = `
         padding: 0 12px;
     }
     .prayer-panel-hijri {
-        font-size: 11px;
+        font-size: 10px;
         padding: 3px 8px;
     }
     .prayer-ref-toggle-btn {
@@ -6552,35 +6552,10 @@ const PRAYER_PANEL_CSS = `
     opacity: 1;
     pointer-events: auto;
 }
-.reminder-panel-btn {
-    padding: 3px 9px;
-    font-size: 0.78em;
-    border-radius: 5px;
-    border: 1px solid var(--background-modifier-border);
-    background: transparent;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: background 0.12s;
-}
-.reminder-panel-btn:hover { background: var(--background-modifier-hover); }
-.reminder-panel-btn-done {
-    background: var(--interactive-accent);
-    color: var(--text-on-accent);
-    border-color: var(--interactive-accent);
-}
-.reminder-panel-btn-done:hover { opacity: 0.85; background: var(--interactive-accent); }
-.reminder-panel-btn-dismiss:hover {
-    background: var(--background-modifier-error);
-    color: var(--text-on-accent);
-    border-color: transparent;
-}
-.reminder-panel-row {
-    position: relative;
-    padding-right: 8px;
-}
 .reminder-panel-actions {
     display: none;
-    position: absolute; 
+    position: absolute;
+    height: 100%;
     right: 8px;
     top: 50%;
     transform: translateY(-50%);
@@ -6592,6 +6567,29 @@ const PRAYER_PANEL_CSS = `
     z-index: 10;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
     white-space: nowrap;
+}
+.reminder-panel-btn {
+    height: 99%;
+    padding: 3px 9px;
+    font-size: 0.78em;
+    border-radius: 5px;
+    border: 1px solid var(--background-modifier-border);
+    background: transparent;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s;
+}
+.reminder-panel-btn:hover { background: var(--background-modifier-hover); }
+.reminder-panel-btn-done { background: var(--interactive-accent); color: var(--text-on-accent); }
+.reminder-panel-btn-done:hover { opacity: 0.85; background: var(--interactive-accent); }
+.reminder-panel-btn-dismiss:hover {
+    background: var(--background-modifier-error);
+    color: var(--text-on-accent);
+    border-color: transparent;
+}
+.reminder-panel-row {
+    position: relative;
+    padding-right: 8px;
 }
 .reminder-panel-row:hover .reminder-panel-actions {
     display: flex;

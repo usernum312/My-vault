@@ -84,7 +84,7 @@ cssclasses:
     
     const FAV_WEIGHT = 3;
     const NORM_WEIGHT = 1;
-    const RESUME_WEIGHT = 5;
+    const RESUME_WEIGHT = 10;
     let totalWeight = 0;
     
     const weighted = surahs.map(s => {

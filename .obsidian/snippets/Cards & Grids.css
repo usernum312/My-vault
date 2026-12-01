@@ -661,7 +661,7 @@ img.circle-image,
 }
 
 .dashboard .circle-images img,
-.dashboard-list .circle-images img {
+.dashboard-listed .circle-images img {
     border-radius: 50% !important;
     object-fit: cover !important;
     aspect-ratio: 1/1 !important;

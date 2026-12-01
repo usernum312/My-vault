@@ -345,4 +345,3 @@ li[data-task='!'] > input:checked { --checkbox-marker-color: transparent; -webki
 .metadata-property-warning-icon { display: none; }
 .mobile-toolbar { box-shadow: none !important; }
 .mobile-toolbar-spacer { display: none; }
-.workspace-tabs .workspace-tab-header-container .workspace-tab-header-inner-icon .svg-icon { color: inherit; }

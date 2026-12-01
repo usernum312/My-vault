@@ -1,7 +1,7 @@
 {
   "enableBanner": true,
   "bannerProperty": "banner",
-  "ShowHiddenPropsWhileEditing": false,
+  "ShowHiddenPropsWhileEditing": true,
   "bannerPositionProperty": "banner_y",
   "bannerHeight": 170,
   "bannerMargin": 0,
@@ -16,6 +16,7 @@
   "bannerIconGap": 0,
   "iconInTitle": false,
   "showFileExplorerIcons": true,
+  "mirrorNativeIcons": true,
   "hidePropsOnEditorOnly": true,
   "folderIcons": {
     "001 Basics": "lucide-folder-cog",

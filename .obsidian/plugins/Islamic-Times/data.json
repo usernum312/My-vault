@@ -89,2686 +89,39 @@
   "enableStatusBar": true,
   "enableOfflineFallback": true,
   "tryWakeLockOnMobile": true,
-  "keepAliveInBackground": true,
+  "keepAliveInBackground": false,
   "showSystemNotification": true,
   "hideReferenceBtn": true,
-  "displayReference": "midnight",
+  "displayReference": "lastThird",
   "cached": {
     "monthTimes": [
       {
         "timings": {
-          "Fajr": "05:53 (CET)",
-          "Sunrise": "07:20 (CET)",
-          "Dhuhr": "12:41 (CET)",
-          "Asr": "15:41 (CET)",
-          "Sunset": "18:02 (CET)",
-          "Maghrib": "18:02 (CET)",
-          "Isha": "19:24 (CET)",
-          "Imsak": "05:43 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:28 (CET)",
-          "Lastthird": "02:54 (CET)"
-        },
-        "date": {
-          "readable": "01 Nov 2026",
-          "timestamp": "1793520061",
-          "gregorian": {
-            "date": "01-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "01",
-            "weekday": {
-              "en": "Sunday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "21-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "21",
-            "weekday": {
-              "en": "Al Ahad",
-              "ar": "الاحد"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "05:54 (CET)",
-          "Sunrise": "07:21 (CET)",
-          "Dhuhr": "12:41 (CET)",
-          "Asr": "15:40 (CET)",
-          "Sunset": "18:01 (CET)",
-          "Maghrib": "18:01 (CET)",
-          "Isha": "19:23 (CET)",
-          "Imsak": "05:44 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:28 (CET)",
-          "Lastthird": "02:54 (CET)"
-        },
-        "date": {
-          "readable": "02 Nov 2026",
-          "timestamp": "1793606461",
-          "gregorian": {
-            "date": "02-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "02",
-            "weekday": {
-              "en": "Monday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "22-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "22",
-            "weekday": {
-              "en": "Al Athnayn",
-              "ar": "الاثنين"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "05:55 (CET)",
-          "Sunrise": "07:22 (CET)",
-          "Dhuhr": "12:41 (CET)",
-          "Asr": "15:39 (CET)",
-          "Sunset": "18:00 (CET)",
-          "Maghrib": "18:00 (CET)",
-          "Isha": "19:22 (CET)",
-          "Imsak": "05:45 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:28 (CET)",
-          "Lastthird": "02:55 (CET)"
-        },
-        "date": {
-          "readable": "03 Nov 2026",
-          "timestamp": "1793692861",
-          "gregorian": {
-            "date": "03-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "03",
-            "weekday": {
-              "en": "Tuesday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "23-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "23",
-            "weekday": {
-              "en": "Al Thalaata",
-              "ar": "الثلاثاء"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "05:56 (CET)",
-          "Sunrise": "07:23 (CET)",
-          "Dhuhr": "12:41 (CET)",
-          "Asr": "15:38 (CET)",
-          "Sunset": "18:00 (CET)",
-          "Maghrib": "18:00 (CET)",
-          "Isha": "19:21 (CET)",
-          "Imsak": "05:46 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:27 (CET)",
-          "Lastthird": "02:55 (CET)"
-        },
-        "date": {
-          "readable": "04 Nov 2026",
-          "timestamp": "1793779261",
-          "gregorian": {
-            "date": "04-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "04",
-            "weekday": {
-              "en": "Wednesday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "24-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "24",
-            "weekday": {
-              "en": "Al Arba'a",
-              "ar": "الاربعاء"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "05:57 (CET)",
-          "Sunrise": "07:24 (CET)",
-          "Dhuhr": "12:41 (CET)",
-          "Asr": "15:38 (CET)",
-          "Sunset": "17:59 (CET)",
-          "Maghrib": "17:59 (CET)",
-          "Isha": "19:21 (CET)",
-          "Imsak": "05:47 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:27 (CET)",
-          "Lastthird": "02:55 (CET)"
-        },
-        "date": {
-          "readable": "05 Nov 2026",
-          "timestamp": "1793865661",
-          "gregorian": {
-            "date": "05-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "05",
-            "weekday": {
-              "en": "Thursday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "25-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "25",
-            "weekday": {
-              "en": "Al Khamees",
-              "ar": "الخميس"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "05:58 (CET)",
-          "Sunrise": "07:25 (CET)",
-          "Dhuhr": "12:41 (CET)",
-          "Asr": "15:37 (CET)",
-          "Sunset": "17:58 (CET)",
-          "Maghrib": "17:58 (CET)",
-          "Isha": "19:20 (CET)",
-          "Imsak": "05:48 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:27 (CET)",
-          "Lastthird": "02:56 (CET)"
-        },
-        "date": {
-          "readable": "06 Nov 2026",
-          "timestamp": "1793952061",
-          "gregorian": {
-            "date": "06-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "06",
-            "weekday": {
-              "en": "Friday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "26-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "26",
-            "weekday": {
-              "en": "Al Juma'a",
-              "ar": "الجمعة"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "05:58 (CET)",
-          "Sunrise": "07:26 (CET)",
-          "Dhuhr": "12:41 (CET)",
-          "Asr": "15:36 (CET)",
-          "Sunset": "17:57 (CET)",
-          "Maghrib": "17:57 (CET)",
-          "Isha": "19:19 (CET)",
-          "Imsak": "05:48 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:26 (CET)",
-          "Lastthird": "02:56 (CET)"
-        },
-        "date": {
-          "readable": "07 Nov 2026",
-          "timestamp": "1794038461",
-          "gregorian": {
-            "date": "07-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "07",
-            "weekday": {
-              "en": "Saturday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "27-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "27",
-            "weekday": {
-              "en": "Al Sabt",
-              "ar": "السبت"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [
-              "Urs of Shaykh Sharafuddīn ad-Daghestāni ق"
-            ],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "05:59 (CET)",
-          "Sunrise": "07:27 (CET)",
-          "Dhuhr": "12:42 (CET)",
-          "Asr": "15:36 (CET)",
-          "Sunset": "17:56 (CET)",
-          "Maghrib": "17:56 (CET)",
-          "Isha": "19:18 (CET)",
-          "Imsak": "05:49 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:26 (CET)",
-          "Lastthird": "02:56 (CET)"
-        },
-        "date": {
-          "readable": "08 Nov 2026",
-          "timestamp": "1794124861",
-          "gregorian": {
-            "date": "08-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "08",
-            "weekday": {
-              "en": "Sunday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "28-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "28",
-            "weekday": {
-              "en": "Al Ahad",
-              "ar": "الاحد"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:00 (CET)",
-          "Sunrise": "07:28 (CET)",
-          "Dhuhr": "12:42 (CET)",
-          "Asr": "15:35 (CET)",
-          "Sunset": "17:55 (CET)",
-          "Maghrib": "17:55 (CET)",
-          "Isha": "19:18 (CET)",
-          "Imsak": "05:50 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:26 (CET)",
-          "Lastthird": "02:57 (CET)"
-        },
-        "date": {
-          "readable": "09 Nov 2026",
-          "timestamp": "1794211261",
-          "gregorian": {
-            "date": "09-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "09",
-            "weekday": {
-              "en": "Monday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "29-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "29",
-            "weekday": {
-              "en": "Al Athnayn",
-              "ar": "الاثنين"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:01 (CET)",
-          "Sunrise": "07:29 (CET)",
-          "Dhuhr": "12:42 (CET)",
-          "Asr": "15:34 (CET)",
-          "Sunset": "17:54 (CET)",
-          "Maghrib": "17:54 (CET)",
-          "Isha": "19:17 (CET)",
-          "Imsak": "05:51 (CET)",
-          "Midnight": "00:41 (CET)",
-          "Firstthird": "22:26 (CET)",
-          "Lastthird": "02:57 (CET)"
-        },
-        "date": {
-          "readable": "10 Nov 2026",
-          "timestamp": "1794297661",
-          "gregorian": {
-            "date": "10-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "10",
-            "weekday": {
-              "en": "Tuesday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "30-05-1448",
-            "format": "DD-MM-YYYY",
-            "day": "30",
-            "weekday": {
-              "en": "Al Thalaata",
-              "ar": "الثلاثاء"
-            },
-            "month": {
-              "number": 5,
-              "en": "Jumādá al-ūlá",
-              "ar": "جُمادى الأولى",
-              "days": 30
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:02 (CET)",
-          "Sunrise": "07:30 (CET)",
-          "Dhuhr": "12:42 (CET)",
-          "Asr": "15:34 (CET)",
-          "Sunset": "17:54 (CET)",
-          "Maghrib": "17:54 (CET)",
-          "Isha": "19:16 (CET)",
-          "Imsak": "05:52 (CET)",
-          "Midnight": "00:42 (CET)",
-          "Firstthird": "22:26 (CET)",
-          "Lastthird": "02:58 (CET)"
-        },
-        "date": {
-          "readable": "11 Nov 2026",
-          "timestamp": "1794384061",
-          "gregorian": {
-            "date": "11-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "11",
-            "weekday": {
-              "en": "Wednesday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "01-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "1",
-            "weekday": {
-              "en": "Al Arba'a",
-              "ar": "الاربعاء"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:03 (CET)",
-          "Sunrise": "07:31 (CET)",
-          "Dhuhr": "12:42 (CET)",
-          "Asr": "15:33 (CET)",
-          "Sunset": "17:53 (CET)",
-          "Maghrib": "17:53 (CET)",
-          "Isha": "19:16 (CET)",
-          "Imsak": "05:53 (CET)",
-          "Midnight": "00:42 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "02:58 (CET)"
-        },
-        "date": {
-          "readable": "12 Nov 2026",
-          "timestamp": "1794470461",
-          "gregorian": {
-            "date": "12-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "12",
-            "weekday": {
-              "en": "Thursday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "02-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "2",
-            "weekday": {
-              "en": "Al Khamees",
-              "ar": "الخميس"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:04 (CET)",
-          "Sunrise": "07:32 (CET)",
-          "Dhuhr": "12:42 (CET)",
-          "Asr": "15:32 (CET)",
-          "Sunset": "17:52 (CET)",
-          "Maghrib": "17:52 (CET)",
-          "Isha": "19:15 (CET)",
-          "Imsak": "05:54 (CET)",
-          "Midnight": "00:42 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "02:58 (CET)"
-        },
-        "date": {
-          "readable": "13 Nov 2026",
-          "timestamp": "1794556861",
-          "gregorian": {
-            "date": "13-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "13",
-            "weekday": {
-              "en": "Friday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "03-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "3",
-            "weekday": {
-              "en": "Al Juma'a",
-              "ar": "الجمعة"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [
-              "Urs of Mawlānā Shaykh Hishām Kabbāni ق"
-            ],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:04 (CET)",
-          "Sunrise": "07:33 (CET)",
-          "Dhuhr": "12:42 (CET)",
-          "Asr": "15:32 (CET)",
-          "Sunset": "17:51 (CET)",
-          "Maghrib": "17:51 (CET)",
-          "Isha": "19:15 (CET)",
-          "Imsak": "05:54 (CET)",
-          "Midnight": "00:42 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "02:59 (CET)"
-        },
-        "date": {
-          "readable": "14 Nov 2026",
-          "timestamp": "1794643261",
-          "gregorian": {
-            "date": "14-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "14",
-            "weekday": {
-              "en": "Saturday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "04-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "4",
-            "weekday": {
-              "en": "Al Sabt",
-              "ar": "السبت"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:05 (CET)",
-          "Sunrise": "07:34 (CET)",
-          "Dhuhr": "12:42 (CET)",
-          "Asr": "15:31 (CET)",
-          "Sunset": "17:51 (CET)",
-          "Maghrib": "17:51 (CET)",
-          "Isha": "19:14 (CET)",
-          "Imsak": "05:55 (CET)",
-          "Midnight": "00:42 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "02:59 (CET)"
-        },
-        "date": {
-          "readable": "15 Nov 2026",
-          "timestamp": "1794729661",
-          "gregorian": {
-            "date": "15-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "15",
-            "weekday": {
-              "en": "Sunday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "05-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "5",
-            "weekday": {
-              "en": "Al Ahad",
-              "ar": "الاحد"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:06 (CET)",
-          "Sunrise": "07:35 (CET)",
-          "Dhuhr": "12:43 (CET)",
-          "Asr": "15:31 (CET)",
-          "Sunset": "17:50 (CET)",
-          "Maghrib": "17:50 (CET)",
-          "Isha": "19:14 (CET)",
-          "Imsak": "05:56 (CET)",
-          "Midnight": "00:42 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:00 (CET)"
-        },
-        "date": {
-          "readable": "16 Nov 2026",
-          "timestamp": "1794816061",
-          "gregorian": {
-            "date": "16-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "16",
-            "weekday": {
-              "en": "Monday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "06-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "6",
-            "weekday": {
-              "en": "Al Athnayn",
-              "ar": "الاثنين"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:07 (CET)",
-          "Sunrise": "07:36 (CET)",
-          "Dhuhr": "12:43 (CET)",
-          "Asr": "15:30 (CET)",
-          "Sunset": "17:49 (CET)",
-          "Maghrib": "17:49 (CET)",
-          "Isha": "19:13 (CET)",
-          "Imsak": "05:57 (CET)",
-          "Midnight": "00:43 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:00 (CET)"
-        },
-        "date": {
-          "readable": "17 Nov 2026",
-          "timestamp": "1794902461",
-          "gregorian": {
-            "date": "17-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "17",
-            "weekday": {
-              "en": "Tuesday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "07-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "7",
-            "weekday": {
-              "en": "Al Thalaata",
-              "ar": "الثلاثاء"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:08 (CET)",
-          "Sunrise": "07:37 (CET)",
-          "Dhuhr": "12:43 (CET)",
-          "Asr": "15:30 (CET)",
-          "Sunset": "17:49 (CET)",
-          "Maghrib": "17:49 (CET)",
-          "Isha": "19:13 (CET)",
-          "Imsak": "05:58 (CET)",
-          "Midnight": "00:43 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:01 (CET)"
-        },
-        "date": {
-          "readable": "18 Nov 2026",
-          "timestamp": "1794988861",
-          "gregorian": {
-            "date": "18-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "18",
-            "weekday": {
-              "en": "Wednesday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "08-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "8",
-            "weekday": {
-              "en": "Al Arba'a",
-              "ar": "الاربعاء"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:09 (CET)",
-          "Sunrise": "07:38 (CET)",
-          "Dhuhr": "12:43 (CET)",
-          "Asr": "15:30 (CET)",
-          "Sunset": "17:48 (CET)",
-          "Maghrib": "17:48 (CET)",
-          "Isha": "19:12 (CET)",
-          "Imsak": "05:59 (CET)",
-          "Midnight": "00:43 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:01 (CET)"
-        },
-        "date": {
-          "readable": "19 Nov 2026",
-          "timestamp": "1795075261",
-          "gregorian": {
-            "date": "19-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "19",
-            "weekday": {
-              "en": "Thursday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "09-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "9",
-            "weekday": {
-              "en": "Al Khamees",
-              "ar": "الخميس"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:10 (CET)",
-          "Sunrise": "07:39 (CET)",
-          "Dhuhr": "12:43 (CET)",
-          "Asr": "15:29 (CET)",
-          "Sunset": "17:48 (CET)",
-          "Maghrib": "17:48 (CET)",
-          "Isha": "19:12 (CET)",
-          "Imsak": "06:00 (CET)",
-          "Midnight": "00:43 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:02 (CET)"
-        },
-        "date": {
-          "readable": "20 Nov 2026",
-          "timestamp": "1795161661",
-          "gregorian": {
-            "date": "20-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "20",
-            "weekday": {
-              "en": "Friday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "10-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "10",
-            "weekday": {
-              "en": "Al Juma'a",
-              "ar": "الجمعة"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [
-              "Urs of Muhammad Bābā as-Samasi ق"
-            ],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:10 (CET)",
-          "Sunrise": "07:40 (CET)",
-          "Dhuhr": "12:44 (CET)",
-          "Asr": "15:29 (CET)",
-          "Sunset": "17:47 (CET)",
-          "Maghrib": "17:47 (CET)",
-          "Isha": "19:12 (CET)",
-          "Imsak": "06:00 (CET)",
-          "Midnight": "00:43 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:02 (CET)"
-        },
-        "date": {
-          "readable": "21 Nov 2026",
-          "timestamp": "1795248061",
-          "gregorian": {
-            "date": "21-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "21",
-            "weekday": {
-              "en": "Saturday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "11-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "11",
-            "weekday": {
-              "en": "Al Sabt",
-              "ar": "السبت"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:11 (CET)",
-          "Sunrise": "07:40 (CET)",
-          "Dhuhr": "12:44 (CET)",
-          "Asr": "15:28 (CET)",
-          "Sunset": "17:47 (CET)",
-          "Maghrib": "17:47 (CET)",
-          "Isha": "19:11 (CET)",
-          "Imsak": "06:01 (CET)",
-          "Midnight": "00:44 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:03 (CET)"
-        },
-        "date": {
-          "readable": "22 Nov 2026",
-          "timestamp": "1795334461",
-          "gregorian": {
-            "date": "22-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "22",
-            "weekday": {
-              "en": "Sunday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "12-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "12",
-            "weekday": {
-              "en": "Al Ahad",
-              "ar": "الاحد"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:12 (CET)",
-          "Sunrise": "07:41 (CET)",
-          "Dhuhr": "12:44 (CET)",
-          "Asr": "15:28 (CET)",
-          "Sunset": "17:47 (CET)",
-          "Maghrib": "17:47 (CET)",
-          "Isha": "19:11 (CET)",
-          "Imsak": "06:02 (CET)",
-          "Midnight": "00:44 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:03 (CET)"
-        },
-        "date": {
-          "readable": "23 Nov 2026",
-          "timestamp": "1795420861",
-          "gregorian": {
-            "date": "23-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "23",
-            "weekday": {
-              "en": "Monday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "13-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "13",
-            "weekday": {
-              "en": "Al Athnayn",
-              "ar": "الاثنين"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:13 (CET)",
-          "Sunrise": "07:42 (CET)",
-          "Dhuhr": "12:44 (CET)",
-          "Asr": "15:28 (CET)",
-          "Sunset": "17:46 (CET)",
-          "Maghrib": "17:46 (CET)",
-          "Isha": "19:11 (CET)",
-          "Imsak": "06:03 (CET)",
-          "Midnight": "00:44 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:04 (CET)"
-        },
-        "date": {
-          "readable": "24 Nov 2026",
-          "timestamp": "1795507261",
-          "gregorian": {
-            "date": "24-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "24",
-            "weekday": {
-              "en": "Tuesday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "14-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "14",
-            "weekday": {
-              "en": "Al Thalaata",
-              "ar": "الثلاثاء"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [
-              "Urs of Muhammad Bāqi Billāh  ق"
-            ],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:14 (CET)",
-          "Sunrise": "07:43 (CET)",
-          "Dhuhr": "12:45 (CET)",
-          "Asr": "15:27 (CET)",
-          "Sunset": "17:46 (CET)",
-          "Maghrib": "17:46 (CET)",
-          "Isha": "19:10 (CET)",
-          "Imsak": "06:04 (CET)",
-          "Midnight": "00:45 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:04 (CET)"
-        },
-        "date": {
-          "readable": "25 Nov 2026",
-          "timestamp": "1795593661",
-          "gregorian": {
-            "date": "25-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "25",
-            "weekday": {
-              "en": "Wednesday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "15-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "15",
-            "weekday": {
-              "en": "Al Arba'a",
-              "ar": "الاربعاء"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:15 (CET)",
-          "Sunrise": "07:44 (CET)",
-          "Dhuhr": "12:45 (CET)",
-          "Asr": "15:27 (CET)",
-          "Sunset": "17:45 (CET)",
-          "Maghrib": "17:45 (CET)",
-          "Isha": "19:10 (CET)",
-          "Imsak": "06:05 (CET)",
-          "Midnight": "00:45 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:05 (CET)"
-        },
-        "date": {
-          "readable": "26 Nov 2026",
-          "timestamp": "1795680061",
-          "gregorian": {
-            "date": "26-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "26",
-            "weekday": {
-              "en": "Thursday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "16-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "16",
-            "weekday": {
-              "en": "Al Khamees",
-              "ar": "الخميس"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:15 (CET)",
-          "Sunrise": "07:45 (CET)",
-          "Dhuhr": "12:45 (CET)",
-          "Asr": "15:27 (CET)",
-          "Sunset": "17:45 (CET)",
-          "Maghrib": "17:45 (CET)",
-          "Isha": "19:10 (CET)",
-          "Imsak": "06:05 (CET)",
-          "Midnight": "00:45 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:05 (CET)"
-        },
-        "date": {
-          "readable": "27 Nov 2026",
-          "timestamp": "1795766461",
-          "gregorian": {
-            "date": "27-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "27",
-            "weekday": {
-              "en": "Friday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "17-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "17",
-            "weekday": {
-              "en": "Al Juma'a",
-              "ar": "الجمعة"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:16 (CET)",
-          "Sunrise": "07:46 (CET)",
-          "Dhuhr": "12:46 (CET)",
-          "Asr": "15:27 (CET)",
-          "Sunset": "17:45 (CET)",
-          "Maghrib": "17:45 (CET)",
-          "Isha": "19:10 (CET)",
-          "Imsak": "06:06 (CET)",
-          "Midnight": "00:46 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:06 (CET)"
-        },
-        "date": {
-          "readable": "28 Nov 2026",
-          "timestamp": "1795852861",
-          "gregorian": {
-            "date": "28-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "28",
-            "weekday": {
-              "en": "Saturday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "18-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "18",
-            "weekday": {
-              "en": "Al Sabt",
-              "ar": "السبت"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:17 (CET)",
-          "Sunrise": "07:47 (CET)",
-          "Dhuhr": "12:46 (CET)",
-          "Asr": "15:27 (CET)",
-          "Sunset": "17:45 (CET)",
-          "Maghrib": "17:45 (CET)",
-          "Isha": "19:10 (CET)",
-          "Imsak": "06:07 (CET)",
-          "Midnight": "00:46 (CET)",
-          "Firstthird": "22:25 (CET)",
-          "Lastthird": "03:06 (CET)"
-        },
-        "date": {
-          "readable": "29 Nov 2026",
-          "timestamp": "1795939261",
-          "gregorian": {
-            "date": "29-11-2026",
-            "format": "DD-MM-YYYY",
-            "day": "29",
-            "weekday": {
-              "en": "Sunday"
-            },
-            "month": {
-              "number": 11,
-              "en": "November"
-            },
-            "year": "2026",
-            "designation": {
-              "abbreviated": "AD",
-              "expanded": "Anno Domini"
-            },
-            "lunarSighting": false
-          },
-          "hijri": {
-            "date": "19-06-1448",
-            "format": "DD-MM-YYYY",
-            "day": "19",
-            "weekday": {
-              "en": "Al Ahad",
-              "ar": "الاحد"
-            },
-            "month": {
-              "number": 6,
-              "en": "Jumādá al-ākhirah",
-              "ar": "جُمادى الآخرة",
-              "days": 29
-            },
-            "year": "1448",
-            "designation": {
-              "abbreviated": "AH",
-              "expanded": "Anno Hegirae"
-            },
-            "holidays": [],
-            "adjustedHolidays": [],
-            "method": "HJCoSA"
-          }
-        },
-        "meta": {
-          "latitude": 8.8888888,
-          "longitude": 7.7777777,
-          "timezone": "Africa/Algiers",
-          "method": {
-            "id": 19,
-            "name": "Algeria",
-            "params": {
-              "Fajr": 18,
-              "Isha": 17
-            },
-            "location": {
-              "latitude": 36.753768,
-              "longitude": 3.0587561
-            }
-          },
-          "latitudeAdjustmentMethod": "ANGLE_BASED",
-          "midnightMode": "STANDARD",
-          "school": "STANDARD",
-          "offset": {
-            "Imsak": 0,
-            "Fajr": 0,
-            "Sunrise": 0,
-            "Dhuhr": 0,
-            "Asr": 0,
-            "Maghrib": 0,
-            "Sunset": 0,
-            "Isha": 0,
-            "Midnight": 0
-          }
-        }
-      },
-      {
-        "timings": {
-          "Fajr": "06:18 (CET)",
-          "Sunrise": "07:48 (CET)",
-          "Dhuhr": "12:46 (CET)",
+          "Fajr": "06:19 (CET)",
+          "Sunrise": "07:49 (CET)",
+          "Dhuhr": "12:47 (CET)",
           "Asr": "15:26 (CET)",
           "Sunset": "17:44 (CET)",
           "Maghrib": "17:44 (CET)",
           "Isha": "19:10 (CET)",
-          "Imsak": "06:08 (CET)",
-          "Midnight": "00:46 (CET)",
+          "Imsak": "06:09 (CET)",
+          "Midnight": "00:47 (CET)",
           "Firstthird": "22:26 (CET)",
           "Lastthird": "03:07 (CET)"
         },
         "date": {
-          "readable": "30 Nov 2026",
-          "timestamp": "1796025661",
+          "readable": "01 Dec 2026",
+          "timestamp": "1796112061",
           "gregorian": {
-            "date": "30-11-2026",
+            "date": "01-12-2026",
             "format": "DD-MM-YYYY",
-            "day": "30",
+            "day": "01",
             "weekday": {
-              "en": "Monday"
+              "en": "Tuesday"
             },
             "month": {
-              "number": 11,
-              "en": "November"
+              "number": 12,
+              "en": "December"
             },
             "year": "2026",
             "designation": {
@@ -2778,9 +131,557 @@
             "lunarSighting": false
           },
           "hijri": {
-            "date": "20-06-1448",
+            "date": "21-06-1448",
             "format": "DD-MM-YYYY",
-            "day": "20",
+            "day": "21",
+            "weekday": {
+              "en": "Al Thalaata",
+              "ar": "الثلاثاء"
+            },
+            "month": {
+              "number": 6,
+              "en": "Jumādá al-ākhirah",
+              "ar": "جُمادى الآخرة",
+              "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:19 (CET)",
+          "Sunrise": "07:50 (CET)",
+          "Dhuhr": "12:47 (CET)",
+          "Asr": "15:26 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:09 (CET)",
+          "Midnight": "00:47 (CET)",
+          "Firstthird": "22:26 (CET)",
+          "Lastthird": "03:08 (CET)"
+        },
+        "date": {
+          "readable": "02 Dec 2026",
+          "timestamp": "1796198461",
+          "gregorian": {
+            "date": "02-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "02",
+            "weekday": {
+              "en": "Wednesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "22-06-1448",
+            "format": "DD-MM-YYYY",
+            "day": "22",
+            "weekday": {
+              "en": "Al Arba'a",
+              "ar": "الاربعاء"
+            },
+            "month": {
+              "number": 6,
+              "en": "Jumādá al-ākhirah",
+              "ar": "جُمادى الآخرة",
+              "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [
+              "Urs of Sayyidina Abu Bakr as-Siddiq ر"
+            ],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:20 (CET)",
+          "Sunrise": "07:51 (CET)",
+          "Dhuhr": "12:48 (CET)",
+          "Asr": "15:26 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:10 (CET)",
+          "Midnight": "00:47 (CET)",
+          "Firstthird": "22:26 (CET)",
+          "Lastthird": "03:09 (CET)"
+        },
+        "date": {
+          "readable": "03 Dec 2026",
+          "timestamp": "1796284861",
+          "gregorian": {
+            "date": "03-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "03",
+            "weekday": {
+              "en": "Thursday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "23-06-1448",
+            "format": "DD-MM-YYYY",
+            "day": "23",
+            "weekday": {
+              "en": "Al Khamees",
+              "ar": "الخميس"
+            },
+            "month": {
+              "number": 6,
+              "en": "Jumādá al-ākhirah",
+              "ar": "جُمادى الآخرة",
+              "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:21 (CET)",
+          "Sunrise": "07:52 (CET)",
+          "Dhuhr": "12:48 (CET)",
+          "Asr": "15:26 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:11 (CET)",
+          "Midnight": "00:48 (CET)",
+          "Firstthird": "22:27 (CET)",
+          "Lastthird": "03:09 (CET)"
+        },
+        "date": {
+          "readable": "04 Dec 2026",
+          "timestamp": "1796371261",
+          "gregorian": {
+            "date": "04-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "04",
+            "weekday": {
+              "en": "Friday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "24-06-1448",
+            "format": "DD-MM-YYYY",
+            "day": "24",
+            "weekday": {
+              "en": "Al Juma'a",
+              "ar": "الجمعة"
+            },
+            "month": {
+              "number": 6,
+              "en": "Jumādá al-ākhirah",
+              "ar": "جُمادى الآخرة",
+              "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:22 (CET)",
+          "Sunrise": "07:53 (CET)",
+          "Dhuhr": "12:48 (CET)",
+          "Asr": "15:26 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:12 (CET)",
+          "Midnight": "00:48 (CET)",
+          "Firstthird": "22:27 (CET)",
+          "Lastthird": "03:10 (CET)"
+        },
+        "date": {
+          "readable": "05 Dec 2026",
+          "timestamp": "1796457661",
+          "gregorian": {
+            "date": "05-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "05",
+            "weekday": {
+              "en": "Saturday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "25-06-1448",
+            "format": "DD-MM-YYYY",
+            "day": "25",
+            "weekday": {
+              "en": "Al Sabt",
+              "ar": "السبت"
+            },
+            "month": {
+              "number": 6,
+              "en": "Jumādá al-ākhirah",
+              "ar": "جُمادى الآخرة",
+              "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:22 (CET)",
+          "Sunrise": "07:53 (CET)",
+          "Dhuhr": "12:49 (CET)",
+          "Asr": "15:26 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:12 (CET)",
+          "Midnight": "00:49 (CET)",
+          "Firstthird": "22:27 (CET)",
+          "Lastthird": "03:10 (CET)"
+        },
+        "date": {
+          "readable": "06 Dec 2026",
+          "timestamp": "1796544061",
+          "gregorian": {
+            "date": "06-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "06",
+            "weekday": {
+              "en": "Sunday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "26-06-1448",
+            "format": "DD-MM-YYYY",
+            "day": "26",
+            "weekday": {
+              "en": "Al Ahad",
+              "ar": "الاحد"
+            },
+            "month": {
+              "number": 6,
+              "en": "Jumādá al-ākhirah",
+              "ar": "جُمادى الآخرة",
+              "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:23 (CET)",
+          "Sunrise": "07:54 (CET)",
+          "Dhuhr": "12:49 (CET)",
+          "Asr": "15:26 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:13 (CET)",
+          "Midnight": "00:49 (CET)",
+          "Firstthird": "22:27 (CET)",
+          "Lastthird": "03:11 (CET)"
+        },
+        "date": {
+          "readable": "07 Dec 2026",
+          "timestamp": "1796630461",
+          "gregorian": {
+            "date": "07-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "07",
+            "weekday": {
+              "en": "Monday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "27-06-1448",
+            "format": "DD-MM-YYYY",
+            "day": "27",
             "weekday": {
               "en": "Al Athnayn",
               "ar": "الاثنين"
@@ -2790,6 +691,2203 @@
               "en": "Jumādá al-ākhirah",
               "ar": "جُمادى الآخرة",
               "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:24 (CET)",
+          "Sunrise": "07:55 (CET)",
+          "Dhuhr": "12:50 (CET)",
+          "Asr": "15:26 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:14 (CET)",
+          "Midnight": "00:50 (CET)",
+          "Firstthird": "22:28 (CET)",
+          "Lastthird": "03:11 (CET)"
+        },
+        "date": {
+          "readable": "08 Dec 2026",
+          "timestamp": "1796716861",
+          "gregorian": {
+            "date": "08-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "08",
+            "weekday": {
+              "en": "Tuesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "28-06-1448",
+            "format": "DD-MM-YYYY",
+            "day": "28",
+            "weekday": {
+              "en": "Al Thalaata",
+              "ar": "الثلاثاء"
+            },
+            "month": {
+              "number": 6,
+              "en": "Jumādá al-ākhirah",
+              "ar": "جُمادى الآخرة",
+              "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:25 (CET)",
+          "Sunrise": "07:56 (CET)",
+          "Dhuhr": "12:50 (CET)",
+          "Asr": "15:26 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:15 (CET)",
+          "Midnight": "00:50 (CET)",
+          "Firstthird": "22:28 (CET)",
+          "Lastthird": "03:12 (CET)"
+        },
+        "date": {
+          "readable": "09 Dec 2026",
+          "timestamp": "1796803261",
+          "gregorian": {
+            "date": "09-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "09",
+            "weekday": {
+              "en": "Wednesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "29-06-1448",
+            "format": "DD-MM-YYYY",
+            "day": "29",
+            "weekday": {
+              "en": "Al Arba'a",
+              "ar": "الاربعاء"
+            },
+            "month": {
+              "number": 6,
+              "en": "Jumādá al-ākhirah",
+              "ar": "جُمادى الآخرة",
+              "days": 29
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:25 (CET)",
+          "Sunrise": "07:57 (CET)",
+          "Dhuhr": "12:51 (CET)",
+          "Asr": "15:27 (CET)",
+          "Sunset": "17:44 (CET)",
+          "Maghrib": "17:44 (CET)",
+          "Isha": "19:10 (CET)",
+          "Imsak": "06:15 (CET)",
+          "Midnight": "00:50 (CET)",
+          "Firstthird": "22:28 (CET)",
+          "Lastthird": "03:13 (CET)"
+        },
+        "date": {
+          "readable": "10 Dec 2026",
+          "timestamp": "1796889661",
+          "gregorian": {
+            "date": "10-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "10",
+            "weekday": {
+              "en": "Thursday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "01-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "1",
+            "weekday": {
+              "en": "Al Khamees",
+              "ar": "الخميس"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [
+              "Beginning of the holy months"
+            ],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:26 (CET)",
+          "Sunrise": "07:57 (CET)",
+          "Dhuhr": "12:51 (CET)",
+          "Asr": "15:27 (CET)",
+          "Sunset": "17:45 (CET)",
+          "Maghrib": "17:45 (CET)",
+          "Isha": "19:11 (CET)",
+          "Imsak": "06:16 (CET)",
+          "Midnight": "00:51 (CET)",
+          "Firstthird": "22:29 (CET)",
+          "Lastthird": "03:13 (CET)"
+        },
+        "date": {
+          "readable": "11 Dec 2026",
+          "timestamp": "1796976061",
+          "gregorian": {
+            "date": "11-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "11",
+            "weekday": {
+              "en": "Friday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "02-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "2",
+            "weekday": {
+              "en": "Al Juma'a",
+              "ar": "الجمعة"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [
+              "Lailat-ul-Ragha'ib"
+            ],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:27 (CET)",
+          "Sunrise": "07:58 (CET)",
+          "Dhuhr": "12:51 (CET)",
+          "Asr": "15:27 (CET)",
+          "Sunset": "17:45 (CET)",
+          "Maghrib": "17:45 (CET)",
+          "Isha": "19:11 (CET)",
+          "Imsak": "06:17 (CET)",
+          "Midnight": "00:51 (CET)",
+          "Firstthird": "22:29 (CET)",
+          "Lastthird": "03:14 (CET)"
+        },
+        "date": {
+          "readable": "12 Dec 2026",
+          "timestamp": "1797062461",
+          "gregorian": {
+            "date": "12-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "12",
+            "weekday": {
+              "en": "Saturday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "03-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "3",
+            "weekday": {
+              "en": "Al Sabt",
+              "ar": "السبت"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:27 (CET)",
+          "Sunrise": "07:59 (CET)",
+          "Dhuhr": "12:52 (CET)",
+          "Asr": "15:27 (CET)",
+          "Sunset": "17:45 (CET)",
+          "Maghrib": "17:45 (CET)",
+          "Isha": "19:11 (CET)",
+          "Imsak": "06:17 (CET)",
+          "Midnight": "00:52 (CET)",
+          "Firstthird": "22:30 (CET)",
+          "Lastthird": "03:14 (CET)"
+        },
+        "date": {
+          "readable": "13 Dec 2026",
+          "timestamp": "1797148861",
+          "gregorian": {
+            "date": "13-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "13",
+            "weekday": {
+              "en": "Sunday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "04-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "4",
+            "weekday": {
+              "en": "Al Ahad",
+              "ar": "الاحد"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:28 (CET)",
+          "Sunrise": "08:00 (CET)",
+          "Dhuhr": "12:52 (CET)",
+          "Asr": "15:28 (CET)",
+          "Sunset": "17:45 (CET)",
+          "Maghrib": "17:45 (CET)",
+          "Isha": "19:12 (CET)",
+          "Imsak": "06:18 (CET)",
+          "Midnight": "00:52 (CET)",
+          "Firstthird": "22:30 (CET)",
+          "Lastthird": "03:15 (CET)"
+        },
+        "date": {
+          "readable": "14 Dec 2026",
+          "timestamp": "1797235261",
+          "gregorian": {
+            "date": "14-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "14",
+            "weekday": {
+              "en": "Monday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "05-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "5",
+            "weekday": {
+              "en": "Al Athnayn",
+              "ar": "الاثنين"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:29 (CET)",
+          "Sunrise": "08:00 (CET)",
+          "Dhuhr": "12:53 (CET)",
+          "Asr": "15:28 (CET)",
+          "Sunset": "17:46 (CET)",
+          "Maghrib": "17:46 (CET)",
+          "Isha": "19:12 (CET)",
+          "Imsak": "06:19 (CET)",
+          "Midnight": "00:53 (CET)",
+          "Firstthird": "22:30 (CET)",
+          "Lastthird": "03:15 (CET)"
+        },
+        "date": {
+          "readable": "15 Dec 2026",
+          "timestamp": "1797321661",
+          "gregorian": {
+            "date": "15-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "15",
+            "weekday": {
+              "en": "Tuesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "06-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "6",
+            "weekday": {
+              "en": "Al Thalaata",
+              "ar": "الثلاثاء"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [
+              "Urs of Hadhrat Shaykh Moīn al-Dīn Chishti (ق)"
+            ],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:29 (CET)",
+          "Sunrise": "08:01 (CET)",
+          "Dhuhr": "12:53 (CET)",
+          "Asr": "15:28 (CET)",
+          "Sunset": "17:46 (CET)",
+          "Maghrib": "17:46 (CET)",
+          "Isha": "19:12 (CET)",
+          "Imsak": "06:19 (CET)",
+          "Midnight": "00:53 (CET)",
+          "Firstthird": "22:31 (CET)",
+          "Lastthird": "03:16 (CET)"
+        },
+        "date": {
+          "readable": "16 Dec 2026",
+          "timestamp": "1797408061",
+          "gregorian": {
+            "date": "16-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "16",
+            "weekday": {
+              "en": "Wednesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "07-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "7",
+            "weekday": {
+              "en": "Al Arba'a",
+              "ar": "الاربعاء"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:30 (CET)",
+          "Sunrise": "08:01 (CET)",
+          "Dhuhr": "12:54 (CET)",
+          "Asr": "15:28 (CET)",
+          "Sunset": "17:46 (CET)",
+          "Maghrib": "17:46 (CET)",
+          "Isha": "19:13 (CET)",
+          "Imsak": "06:20 (CET)",
+          "Midnight": "00:54 (CET)",
+          "Firstthird": "22:31 (CET)",
+          "Lastthird": "03:16 (CET)"
+        },
+        "date": {
+          "readable": "17 Dec 2026",
+          "timestamp": "1797494461",
+          "gregorian": {
+            "date": "17-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "17",
+            "weekday": {
+              "en": "Thursday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "08-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "8",
+            "weekday": {
+              "en": "Al Khamees",
+              "ar": "الخميس"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [
+              "Urs of Mawlāna Shaykh Nāzim al-Haqqāni (ق)"
+            ],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:30 (CET)",
+          "Sunrise": "08:02 (CET)",
+          "Dhuhr": "12:54 (CET)",
+          "Asr": "15:29 (CET)",
+          "Sunset": "17:47 (CET)",
+          "Maghrib": "17:47 (CET)",
+          "Isha": "19:13 (CET)",
+          "Imsak": "06:20 (CET)",
+          "Midnight": "00:54 (CET)",
+          "Firstthird": "22:32 (CET)",
+          "Lastthird": "03:17 (CET)"
+        },
+        "date": {
+          "readable": "18 Dec 2026",
+          "timestamp": "1797580861",
+          "gregorian": {
+            "date": "18-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "18",
+            "weekday": {
+              "en": "Friday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "09-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "9",
+            "weekday": {
+              "en": "Al Juma'a",
+              "ar": "الجمعة"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:31 (CET)",
+          "Sunrise": "08:03 (CET)",
+          "Dhuhr": "12:55 (CET)",
+          "Asr": "15:29 (CET)",
+          "Sunset": "17:47 (CET)",
+          "Maghrib": "17:47 (CET)",
+          "Isha": "19:14 (CET)",
+          "Imsak": "06:21 (CET)",
+          "Midnight": "00:55 (CET)",
+          "Firstthird": "22:32 (CET)",
+          "Lastthird": "03:17 (CET)"
+        },
+        "date": {
+          "readable": "19 Dec 2026",
+          "timestamp": "1797667261",
+          "gregorian": {
+            "date": "19-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "19",
+            "weekday": {
+              "en": "Saturday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "10-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "10",
+            "weekday": {
+              "en": "Al Sabt",
+              "ar": "السبت"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:32 (CET)",
+          "Sunrise": "08:03 (CET)",
+          "Dhuhr": "12:55 (CET)",
+          "Asr": "15:30 (CET)",
+          "Sunset": "17:47 (CET)",
+          "Maghrib": "17:47 (CET)",
+          "Isha": "19:14 (CET)",
+          "Imsak": "06:22 (CET)",
+          "Midnight": "00:55 (CET)",
+          "Firstthird": "22:33 (CET)",
+          "Lastthird": "03:18 (CET)"
+        },
+        "date": {
+          "readable": "20 Dec 2026",
+          "timestamp": "1797753661",
+          "gregorian": {
+            "date": "20-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "20",
+            "weekday": {
+              "en": "Sunday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "11-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "11",
+            "weekday": {
+              "en": "Al Ahad",
+              "ar": "الاحد"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:32 (CET)",
+          "Sunrise": "08:04 (CET)",
+          "Dhuhr": "12:56 (CET)",
+          "Asr": "15:30 (CET)",
+          "Sunset": "17:48 (CET)",
+          "Maghrib": "17:48 (CET)",
+          "Isha": "19:14 (CET)",
+          "Imsak": "06:22 (CET)",
+          "Midnight": "00:56 (CET)",
+          "Firstthird": "22:33 (CET)",
+          "Lastthird": "03:18 (CET)"
+        },
+        "date": {
+          "readable": "21 Dec 2026",
+          "timestamp": "1797840061",
+          "gregorian": {
+            "date": "21-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "21",
+            "weekday": {
+              "en": "Monday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "12-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "12",
+            "weekday": {
+              "en": "Al Athnayn",
+              "ar": "الاثنين"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:33 (CET)",
+          "Sunrise": "08:04 (CET)",
+          "Dhuhr": "12:56 (CET)",
+          "Asr": "15:31 (CET)",
+          "Sunset": "17:48 (CET)",
+          "Maghrib": "17:48 (CET)",
+          "Isha": "19:15 (CET)",
+          "Imsak": "06:23 (CET)",
+          "Midnight": "00:56 (CET)",
+          "Firstthird": "22:34 (CET)",
+          "Lastthird": "03:19 (CET)"
+        },
+        "date": {
+          "readable": "22 Dec 2026",
+          "timestamp": "1797926461",
+          "gregorian": {
+            "date": "22-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "22",
+            "weekday": {
+              "en": "Tuesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "13-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "13",
+            "weekday": {
+              "en": "Al Thalaata",
+              "ar": "الثلاثاء"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [
+              "Birth of Sayyidina `Ali ibn Abi Talib (ر)"
+            ],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:33 (CET)",
+          "Sunrise": "08:05 (CET)",
+          "Dhuhr": "12:57 (CET)",
+          "Asr": "15:31 (CET)",
+          "Sunset": "17:49 (CET)",
+          "Maghrib": "17:49 (CET)",
+          "Isha": "19:15 (CET)",
+          "Imsak": "06:23 (CET)",
+          "Midnight": "00:57 (CET)",
+          "Firstthird": "22:34 (CET)",
+          "Lastthird": "03:19 (CET)"
+        },
+        "date": {
+          "readable": "23 Dec 2026",
+          "timestamp": "1798012861",
+          "gregorian": {
+            "date": "23-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "23",
+            "weekday": {
+              "en": "Wednesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "14-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "14",
+            "weekday": {
+              "en": "Al Arba'a",
+              "ar": "الاربعاء"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:33 (CET)",
+          "Sunrise": "08:05 (CET)",
+          "Dhuhr": "12:57 (CET)",
+          "Asr": "15:32 (CET)",
+          "Sunset": "17:50 (CET)",
+          "Maghrib": "17:50 (CET)",
+          "Isha": "19:16 (CET)",
+          "Imsak": "06:23 (CET)",
+          "Midnight": "00:57 (CET)",
+          "Firstthird": "22:35 (CET)",
+          "Lastthird": "03:20 (CET)"
+        },
+        "date": {
+          "readable": "24 Dec 2026",
+          "timestamp": "1798099261",
+          "gregorian": {
+            "date": "24-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "24",
+            "weekday": {
+              "en": "Thursday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "15-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "15",
+            "weekday": {
+              "en": "Al Khamees",
+              "ar": "الخميس"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [
+              "Urs of Sayyidina Jāfar as-Sādiq (ق)",
+              "Urs of Zaynab bint Ali (ر)"
+            ],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:34 (CET)",
+          "Sunrise": "08:06 (CET)",
+          "Dhuhr": "12:58 (CET)",
+          "Asr": "15:32 (CET)",
+          "Sunset": "17:50 (CET)",
+          "Maghrib": "17:50 (CET)",
+          "Isha": "19:17 (CET)",
+          "Imsak": "06:24 (CET)",
+          "Midnight": "00:58 (CET)",
+          "Firstthird": "22:35 (CET)",
+          "Lastthird": "03:20 (CET)"
+        },
+        "date": {
+          "readable": "25 Dec 2026",
+          "timestamp": "1798185661",
+          "gregorian": {
+            "date": "25-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "25",
+            "weekday": {
+              "en": "Friday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "16-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "16",
+            "weekday": {
+              "en": "Al Juma'a",
+              "ar": "الجمعة"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:34 (CET)",
+          "Sunrise": "08:06 (CET)",
+          "Dhuhr": "12:58 (CET)",
+          "Asr": "15:33 (CET)",
+          "Sunset": "17:51 (CET)",
+          "Maghrib": "17:51 (CET)",
+          "Isha": "19:17 (CET)",
+          "Imsak": "06:24 (CET)",
+          "Midnight": "00:58 (CET)",
+          "Firstthird": "22:36 (CET)",
+          "Lastthird": "03:21 (CET)"
+        },
+        "date": {
+          "readable": "26 Dec 2026",
+          "timestamp": "1798272061",
+          "gregorian": {
+            "date": "26-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "26",
+            "weekday": {
+              "en": "Saturday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "17-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "17",
+            "weekday": {
+              "en": "Al Sabt",
+              "ar": "السبت"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:35 (CET)",
+          "Sunrise": "08:06 (CET)",
+          "Dhuhr": "12:59 (CET)",
+          "Asr": "15:33 (CET)",
+          "Sunset": "17:51 (CET)",
+          "Maghrib": "17:51 (CET)",
+          "Isha": "19:18 (CET)",
+          "Imsak": "06:25 (CET)",
+          "Midnight": "00:59 (CET)",
+          "Firstthird": "22:36 (CET)",
+          "Lastthird": "03:21 (CET)"
+        },
+        "date": {
+          "readable": "27 Dec 2026",
+          "timestamp": "1798358461",
+          "gregorian": {
+            "date": "27-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "27",
+            "weekday": {
+              "en": "Sunday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "18-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "18",
+            "weekday": {
+              "en": "Al Ahad",
+              "ar": "الاحد"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:35 (CET)",
+          "Sunrise": "08:07 (CET)",
+          "Dhuhr": "12:59 (CET)",
+          "Asr": "15:34 (CET)",
+          "Sunset": "17:52 (CET)",
+          "Maghrib": "17:52 (CET)",
+          "Isha": "19:18 (CET)",
+          "Imsak": "06:25 (CET)",
+          "Midnight": "00:59 (CET)",
+          "Firstthird": "22:37 (CET)",
+          "Lastthird": "03:22 (CET)"
+        },
+        "date": {
+          "readable": "28 Dec 2026",
+          "timestamp": "1798444861",
+          "gregorian": {
+            "date": "28-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "28",
+            "weekday": {
+              "en": "Monday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "19-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "19",
+            "weekday": {
+              "en": "Al Athnayn",
+              "ar": "الاثنين"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:35 (CET)",
+          "Sunrise": "08:07 (CET)",
+          "Dhuhr": "13:00 (CET)",
+          "Asr": "15:34 (CET)",
+          "Sunset": "17:53 (CET)",
+          "Maghrib": "17:53 (CET)",
+          "Isha": "19:19 (CET)",
+          "Imsak": "06:25 (CET)",
+          "Midnight": "01:00 (CET)",
+          "Firstthird": "22:37 (CET)",
+          "Lastthird": "03:22 (CET)"
+        },
+        "date": {
+          "readable": "29 Dec 2026",
+          "timestamp": "1798531261",
+          "gregorian": {
+            "date": "29-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "29",
+            "weekday": {
+              "en": "Tuesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "20-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "20",
+            "weekday": {
+              "en": "Al Thalaata",
+              "ar": "الثلاثاء"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:36 (CET)",
+          "Sunrise": "08:07 (CET)",
+          "Dhuhr": "13:00 (CET)",
+          "Asr": "15:35 (CET)",
+          "Sunset": "17:53 (CET)",
+          "Maghrib": "17:53 (CET)",
+          "Isha": "19:20 (CET)",
+          "Imsak": "06:26 (CET)",
+          "Midnight": "01:00 (CET)",
+          "Firstthird": "22:38 (CET)",
+          "Lastthird": "03:23 (CET)"
+        },
+        "date": {
+          "readable": "30 Dec 2026",
+          "timestamp": "1798617661",
+          "gregorian": {
+            "date": "30-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "30",
+            "weekday": {
+              "en": "Wednesday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "21-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "21",
+            "weekday": {
+              "en": "Al Arba'a",
+              "ar": "الاربعاء"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
+            },
+            "year": "1448",
+            "designation": {
+              "abbreviated": "AH",
+              "expanded": "Anno Hegirae"
+            },
+            "holidays": [],
+            "adjustedHolidays": [],
+            "method": "HJCoSA"
+          }
+        },
+        "meta": {
+          "latitude": 8.8888888,
+          "longitude": 7.7777777,
+          "timezone": "Africa/Algiers",
+          "method": {
+            "id": 19,
+            "name": "Algeria",
+            "params": {
+              "Fajr": 18,
+              "Isha": 17
+            },
+            "location": {
+              "latitude": 36.753768,
+              "longitude": 3.0587561
+            }
+          },
+          "latitudeAdjustmentMethod": "ANGLE_BASED",
+          "midnightMode": "STANDARD",
+          "school": "STANDARD",
+          "offset": {
+            "Imsak": 0,
+            "Fajr": 0,
+            "Sunrise": 0,
+            "Dhuhr": 0,
+            "Asr": 0,
+            "Maghrib": 0,
+            "Sunset": 0,
+            "Isha": 0,
+            "Midnight": 0
+          }
+        }
+      },
+      {
+        "timings": {
+          "Fajr": "06:36 (CET)",
+          "Sunrise": "08:07 (CET)",
+          "Dhuhr": "13:01 (CET)",
+          "Asr": "15:36 (CET)",
+          "Sunset": "17:54 (CET)",
+          "Maghrib": "17:54 (CET)",
+          "Isha": "19:20 (CET)",
+          "Imsak": "06:26 (CET)",
+          "Midnight": "01:01 (CET)",
+          "Firstthird": "22:39 (CET)",
+          "Lastthird": "03:23 (CET)"
+        },
+        "date": {
+          "readable": "31 Dec 2026",
+          "timestamp": "1798704061",
+          "gregorian": {
+            "date": "31-12-2026",
+            "format": "DD-MM-YYYY",
+            "day": "31",
+            "weekday": {
+              "en": "Thursday"
+            },
+            "month": {
+              "number": 12,
+              "en": "December"
+            },
+            "year": "2026",
+            "designation": {
+              "abbreviated": "AD",
+              "expanded": "Anno Domini"
+            },
+            "lunarSighting": false
+          },
+          "hijri": {
+            "date": "22-07-1448",
+            "format": "DD-MM-YYYY",
+            "day": "22",
+            "weekday": {
+              "en": "Al Khamees",
+              "ar": "الخميس"
+            },
+            "month": {
+              "number": 7,
+              "en": "Rajab",
+              "ar": "رَجَب",
+              "days": 30
             },
             "year": "1448",
             "designation": {
@@ -2834,7 +2932,7 @@
         }
       }
     ],
-    "fetchedAtISO": "2026-11-01T05:55:13.611Z"
+    "fetchedAtISO": "2026-12-01T03:14:09.632Z"
   },
   "enableDailyNotes": true,
   "dailyNotesFolder": "003 Daily/001 Active Diaries",

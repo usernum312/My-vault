@@ -27,7 +27,3 @@ cssclasses:
 - [ ] <strong style='color: steelblue'>١٠ دقائق</strong> قراءة [[003 Books|كتب مفيدة]] <!-- (@{{date}} after-asr 40m) -->
 - [ ] <strong style='color: steelblue'>١٠ دقائق</strong> اداء [[Light exercise|رياضة خفيفة]] <!-- (@{{date}} after-sunrise 10m) -->
 - ![[My Goal#<span style="display none">section 1</span>]]
-
-![[أسئلة اليوم والليلة]]
-## [[Reward|مكافئة]] مقابل اداء المهام 
-## **(على الأقل مهمة محورية واثنتان أخرى)**

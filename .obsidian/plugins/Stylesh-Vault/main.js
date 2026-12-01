@@ -3,7 +3,7 @@
 // ============================================================
 
 const {
-    Plugin, PluginSettingTab, Setting, MarkdownView,
+    Plugin, PluginSettingTab, Setting, MarkdownView, FileView, WorkspaceLeaf,
     getIcon, getIconIds, addIcon, SuggestModal, TFile, TFolder,
     debounce, Menu, Modal, Notice, setIcon,
     requestUrl, arrayBufferToBase64
@@ -31,6 +31,7 @@ const DEFAULT_SETTINGS = {
     bannerIconGap:              0,
     iconInTitle:                true,
     showFileExplorerIcons:      true,
+    mirrorNativeIcons:          true,
     hidePropsOnEditorOnly:      false,
     folderIcons:                {},
     folderIconsIndex:           {},
@@ -378,6 +379,31 @@ module.exports = class StyleshVault extends Plugin {
             this.fileExplorerObserver = null;
         }
 
+        if (this._tabPassTimers) this._tabPassTimers.forEach(clearTimeout);
+        if (this._tabHeaderObserver) {
+            this._tabHeaderObserver.disconnect();
+            this._tabHeaderObserver = null;
+        }
+
+        this.app.workspace.iterateAllLeaves(function(l) {
+            var d = l.tabHeaderEl && l.tabHeaderEl.ownerDocument;
+            var st = d && d.getElementById("pp-mirror-style");
+            if (st) st.remove();
+        });
+        var mirrorStyle = document.getElementById("pp-mirror-style");
+        if (mirrorStyle) mirrorStyle.remove();
+        document.querySelectorAll("[data-pp-mirrored]").forEach(function(el) {
+            el.removeAttribute("data-pp-mirrored");
+        });
+        document.querySelectorAll(".pp-tab-icon[data-pp-mirror]")
+            .forEach(function(el) { el.remove(); });
+
+        // Disconnect every native-icon mirror observer
+        if (this._mirrors) {
+            this._mirrors.forEach(function(entry) { entry.obs.disconnect(); });
+            this._mirrors.clear();
+        }
+
         // Disconnect the top-level workspace icon observer
         if (this._workspaceIconObserver) {
             this._workspaceIconObserver.disconnect();
@@ -452,6 +478,7 @@ module.exports = class StyleshVault extends Plugin {
                     }
 
                     self.debouncedUpdate();
+                    self._scheduleTabIconPasses();
                     self.addShowFullPropertiesButtons();
                     self.updateHiddenPropertiesCSS();
                 }, 50);
@@ -470,6 +497,12 @@ module.exports = class StyleshVault extends Plugin {
                 return true;
             };
         }
+
+        this.addCommand({
+            id: "debug-icon-report",
+            name: "Copy icon debug report (video/media tabs)",
+            callback: function() { self._copyIconDebugReport(); }
+        });
 
         this.addCommand({
             id: "select-icon",
@@ -761,6 +794,14 @@ module.exports = class StyleshVault extends Plugin {
             // now reads the file path from leaf state for unactivated tabs.
             self.updateAllViews();
 
+            // Tabs are created/populated gradually on startup (many tabs,
+            // deferred leaves). Re-run a few times and watch for new tab
+            // headers so every tab gets its icon without clicking through.
+            [400, 1200, 3000].forEach(function(ms) {
+                setTimeout(function() { self.updateAllViews(); }, ms);
+            });
+            self._installTabHeaderObserver();
+
             // Obsidian renders some file-explorer items lazily, a tick or two
             // after layout-ready. Re-run the explorer pass after a short delay
             // so those items receive their icons without needing a manual action.
@@ -774,6 +815,94 @@ module.exports = class StyleshVault extends Plugin {
                 self._observeFileExplorer();
             })
         );
+    }
+
+    _copyIconDebugReport() {
+        var self = this, out = [];
+        var cut = function(el) { return el ? el.outerHTML.slice(0, 1200) : "(none)"; };
+        out.push("mirrorNativeIcons=" + this.settings.mirrorNativeIcons +
+                 " enableIcon=" + this.settings.enableIcon +
+                 " showFileExplorerIcons=" + this.settings.showFileExplorerIcons +
+                 " FileView=" + typeof FileView + " WorkspaceLeaf=" + typeof WorkspaceLeaf);
+        var reg = this.app.viewRegistry;
+        var media = /\.(mp4|webm|mov|mkv|ogv|m4v)$/i, seen = 0, paths = [];
+        this.app.workspace.iterateAllLeaves(function(leaf) {
+            var p = self._leafFilePath(leaf);
+            if (!(p && media.test(p)) && seen >= 3) return;
+            if (!(p && media.test(p))) { seen++; }
+            if (p) paths.push(p);
+            var v = leaf.view, rep = {};
+            try {
+                rep.path = p;
+                rep.deferred = !!leaf.isDeferred;
+                rep.viewType = v && v.getViewType ? v.getViewType() : "?";
+                rep.ctor = v && v.constructor ? v.constructor.name : "?";
+                rep.isFileView = typeof FileView === "function" && v instanceof FileView;
+                rep.isFileLeaf = self._isFileLeaf(leaf);
+                rep.sidebar = self._isSidebarLeaf(leaf);
+                rep.customIcon = p ? self._getIconValueForPath(p) : null;
+                try { rep.getIcon = v.getIcon(); } catch (e) { rep.getIcon = "ERR " + e.message; }
+                rep.mirrored = leaf.tabHeaderEl ? leaf.tabHeaderEl.hasAttribute("data-pp-mirrored") : null;
+                rep.styleInDoc = leaf.tabHeaderEl ?
+                    !!leaf.tabHeaderEl.ownerDocument.getElementById("pp-mirror-style") : null;
+            } catch (e) { rep.error = String(e); }
+            out.push("--- LEAF " + JSON.stringify(rep));
+            out.push("TAB HEADER: " + cut(leaf.tabHeaderEl &&
+                leaf.tabHeaderEl.querySelector(".workspace-tab-header-inner")));
+            out.push("VIEW HEADER ICON: " + cut(self._leafHeaderIconEl(leaf)));
+        });
+        paths.filter(function(p) { return media.test(p); }).forEach(function(p) {
+            var ext = p.split(".").pop().toLowerCase();
+            var type = null;
+            try { type = reg.getTypeByExtension ? reg.getTypeByExtension(ext) : (reg.typeByExtension || {})[ext]; } catch (e) {}
+            var svg = null;
+            try { svg = self._typeIconSvg(ext, self.app.vault.getAbstractFileByPath(p)); } catch (e) {}
+            var item = document.querySelector('.tree-item-self[data-path="' + p.replace(/"/g, '\\"') + '"]');
+            out.push("--- EXPLORER " + p + " registryType=" + type);
+            out.push("TYPE ICON: " + cut(svg));
+            out.push("EXPLORER ITEM ICON: " + cut(item && item.querySelector(".pp-file-icon")));
+        });
+        var text = out.join("\n");
+        console.log(text);
+        var done = function() { new Notice("Icon debug report copied. Paste it in the chat."); };
+        try { navigator.clipboard.writeText(text).then(done, done); } catch (e) { done(); }
+    }
+
+    /**
+     * Run a few direct tab-icon passes shortly after a workspace change.
+     * Startup already works this way; relying only on the 300 ms debounce can
+     * leave a freshly opened tab without its icon when events keep arriving
+     * or Obsidian finishes rendering the tab header later.
+     */
+    _scheduleTabIconPasses() {
+        var self = this;
+        if (this._tabPassTimers) this._tabPassTimers.forEach(clearTimeout);
+        this._tabPassTimers = [60, 400, 1200].map(function(ms) {
+            return setTimeout(function() {
+                try { self.updateTabIcons(); } catch (e) { console.error(e); }
+            }, ms);
+        });
+    }
+
+    _installTabHeaderObserver() {
+        if (this._tabHeaderObserver) return;
+        var self = this;
+        this._tabHeaderObserver = new MutationObserver(function(muts) {
+            for (var i = 0; i < muts.length; i++) {
+                var added = muts[i].addedNodes;
+                for (var j = 0; j < added.length; j++) {
+                    var n = added[j];
+                    if (n.nodeType !== 1) continue;
+                    if (n.classList.contains("workspace-tab-header") ||
+                        n.querySelector(".workspace-tab-header")) {
+                        self.debouncedUpdate();
+                        return;
+                    }
+                }
+            }
+        });
+        this._tabHeaderObserver.observe(this.app.workspace.containerEl,
+            { childList: true, subtree: true });
     }
 
     _observeFileExplorer() {
@@ -843,12 +972,14 @@ module.exports = class StyleshVault extends Plugin {
         // layout-change: general view update
         this.registerEvent(this.app.workspace.on("layout-change", function() {
             self.debouncedUpdate();
+            self._scheduleTabIconPasses();
         }));
 
         // active-leaf-change: view update + property buttons
         this.registerEvent(this.app.workspace.on("active-leaf-change",
             function() {
                 self.debouncedUpdate();
+                self._scheduleTabIconPasses();
                 setTimeout(function() { self.addShowFullPropertiesButtons(); }, 100);
             }
         ));
@@ -951,6 +1082,9 @@ module.exports = class StyleshVault extends Plugin {
     }
 
     forceRefreshAllIcons() {
+        this._typeIconCache = new Map();
+        document.querySelectorAll(".pp-file-icon[data-icon^='native:']")
+            .forEach(function(el) { el.remove(); });
         this._clearRenderCaches();
         this.updateAllViews();
         this.updateTabIcons();
@@ -1693,12 +1827,23 @@ module.exports = class StyleshVault extends Plugin {
         var self = this;
 
         // Save the original method once
-        if (!view._pp_origGetIcon) {
+        var hadOrig = !!view._pp_origGetIcon;
+        if (!hadOrig) {
             view._pp_origGetIcon = view.getIcon.bind(view);
         }
 
+        // Invalidate any async icon load still in flight for an older file
+        var token = view._pp_patchToken = (view._pp_patchToken || 0) + 1;
+
         if (!iconValue) {
+            var wasPatched = hadOrig && view.getIcon !== view._pp_origGetIcon;
             view.getIcon = view._pp_origGetIcon;
+            // Obsidian already drew the previous (custom) icon into the native
+            // header. Re-render it with the original getIcon so nothing stale
+            // is left behind (or copied by the mirror).
+            if (wasPatched && typeof leaf.updateHeader === "function") {
+                try { leaf.updateHeader(); } catch (e) {}
+            }
             return;
         }
 
@@ -1755,6 +1900,7 @@ module.exports = class StyleshVault extends Plugin {
         // Helper: apply a registered id to the view
         function applyId(id) {
             self._ppIconRegistry.set(iconValue, id);
+            if (view._pp_patchToken !== token) return;   // file changed meanwhile
             view.getIcon = function() { return id; };
         }
 
@@ -1826,6 +1972,7 @@ module.exports = class StyleshVault extends Plugin {
     updateTabIcons() {
         if (!this.settings.enableIcon && !this.settings.showFileExplorerIcons) return;
         var self = this;
+        this._pruneMirrors();
 
         // Every leaf type: markdown, pdf, image, audio, video, bases,
         // excalidraw, canvas, ... Anything whose view state points at a file.
@@ -1835,18 +1982,80 @@ module.exports = class StyleshVault extends Plugin {
             // Deferred (not yet loaded) leaves: only force-load them when
             // they actually have a custom icon to show.
             if (leaf.isDeferred) {
-                var p = self._leafFilePath(leaf);
-                if (!p || !self._getIconValueForPath(p)) return;
-                leaf.loadIfDeferred().then(function() {
-                    self._applyTabIcon(leaf);
-                }).catch(function(err) {
-                    console.error("StyleshVault: error loading deferred leaf for icon patch:", err);
-                });
+                var p = self._isFileLeaf(leaf) ? self._leafFilePath(leaf) : null;
+                if (p && self._getIconValueForPath(p)) {
+                    leaf.loadIfDeferred().then(function() {
+                        self._applyTabIcon(leaf);
+                    }).catch(function(err) {
+                        console.error("StyleshVault: error loading deferred leaf for icon patch:", err);
+                    });
+                    return;
+                }
+                // No custom icon: no need to load the tab. Its tab header
+                // already holds the native icon, so mirror it right now.
+                // (Once the tab loads, the observer follows any change.)
+                if (self.settings.mirrorNativeIcons && !self._isSidebarLeaf(leaf)) {
+                    self._mirrorLeafIcons(leaf);
+                }
                 return;
             }
 
             self._applyTabIcon(leaf);
         });
+    }
+
+    /** True when the leaf lives in the left or right sidebar dock. */
+    _isSidebarLeaf(leaf) {
+        try {
+            var root = leaf.getRoot();
+            var ws   = this.app.workspace;
+            return root === ws.leftSplit || root === ws.rightSplit;
+        } catch (e) { return false; }
+    }
+
+    /**
+     * True only for leaves that ARE a file. Decided by behaviour, not by a
+     * list of view types, so notes, pdf, images, audio, video, canvas, bases,
+     * excalidraw and any add-on view that extends FileView (or exposes a
+     * TFile as view.file) are all recognised automatically.
+     * Sidebar panels (Backlinks, Outline, Properties, ...) follow the active
+     * note but are not that file's tab, so they are excluded.
+     */
+    _isFileLeaf(leaf) {
+        try {
+            var sidebar = this._isSidebarLeaf(leaf);
+            var view = leaf.view;
+            // Deferred (not yet loaded) leaf: only its serialised state exists.
+            if (leaf.isDeferred || !view || typeof view.getViewType !== "function") {
+                var st = leaf.getViewState();
+                if (!(st && st.state && typeof st.state.file === "string")) return false;
+                return !sidebar || this._viewTypeOpensFile(st.type, st.state.file);
+            }
+            // Follower panels (Backlinks, Outline, Properties, ...) declare
+            // navigation = false.
+            if (view.navigation === false) return false;
+            var isFile = (typeof FileView === "function" && view instanceof FileView) ||
+                         view.file instanceof TFile;
+            if (!isFile) return false;
+            if (!sidebar) return true;
+            // In a sidebar, a leaf is a file only if its view is the one that
+            // opens that file's type (a note shown there), not a panel that
+            // merely follows the active note.
+            return this._viewTypeOpensFile(view.getViewType(), this._leafFilePath(leaf));
+        } catch (e) { return false; }
+    }
+
+    /** True if `type` is the view Obsidian registered for the path's extension. */
+    _viewTypeOpensFile(type, path) {
+        try {
+            if (!type || !path) return false;
+            var ext = String(path).split(".").pop().toLowerCase();
+            var reg = this.app.viewRegistry;
+            var t = reg && (reg.getTypeByExtension
+                ? reg.getTypeByExtension(ext)
+                : (reg.typeByExtension || {})[ext]);
+            return t ? t === type : true;
+        } catch (e) { return true; }
     }
 
     /** Vault path of the file a leaf shows, or null (works for any view type). */
@@ -1891,6 +2100,27 @@ module.exports = class StyleshVault extends Plugin {
         var tabEl = leaf.tabHeaderEl;
         if (!tabEl) return;
 
+        // Panels that only follow a file: undo any earlier replacement
+        // (restores the original getIcon + tab/header DOM) and stop.
+        if (!self._isFileLeaf(leaf)) {
+            var pPath = self._leafFilePath(leaf);
+            self._patchLeafGetIcon(leaf, null, pPath);
+            // Any other tab outside the sidebars (video/audio/graph/add-on
+            // views that are not recognised as files) is still mirrored.
+            if (self.settings.mirrorNativeIcons && !self._isSidebarLeaf(leaf)) {
+                self._mirrorLeafIcons(leaf);
+                return;
+            }
+            self._unmirrorLeaf(leaf);
+            self._updateViewHeaderIcon(leaf, null, pPath);
+            if (tabEl.closest(".mod-stacked")) {
+                self._updateStackedTabIcon(tabEl, null, pPath, leaf);
+            } else {
+                self._updateFlatTabIcon(tabEl, null, pPath);
+            }
+            return;
+        }
+
         // leaf.view.file can still be null for a leaf whose view just swapped
         // in but hasn't finished loading the file yet. Fall back to the path
         // stored in the serialised view state, which is always present.
@@ -1902,14 +2132,294 @@ module.exports = class StyleshVault extends Plugin {
         // ── API-level patch: fixes right sidebar & nav-history icons ──
         self._patchLeafGetIcon(leaf, iconValue, filePath);
 
+        // When there is no custom icon and mirroring is on, the mirror owns the
+        // DOM: skip the "restore default" helpers so nothing flickers.
+        var willMirror = !iconValue && self.settings.mirrorNativeIcons &&
+                         !self._isSidebarLeaf(leaf);
+
         // ── DOM patch: .view-header-icon (the icon in the bar above the note) ──
-        self._updateViewHeaderIcon(leaf, iconValue, filePath);
+        if (!willMirror) self._updateViewHeaderIcon(leaf, iconValue, filePath);
 
         if (tabEl.closest(".mod-stacked")) {
             self._updateStackedTabIcon(tabEl, iconValue, filePath, leaf);
-        } else {
+        } else if (!willMirror) {
             self._updateFlatTabIcon(tabEl, iconValue, filePath);
         }
+
+        // ── No custom icon: take the NATIVE icon's appearance and draw it
+        // ourselves. Nothing is hardcoded per file type: whatever Obsidian
+        // (or any add-on) renders for this leaf right now is what we copy,
+        // and we keep following it when it changes.
+        if (willMirror) {
+            self._mirrorLeafIcons(leaf);
+        } else if (!iconValue) {
+            self._unmirrorLeaf(leaf);
+        } else {
+            self._unmirrorLeaf(leaf, true);
+        }
+    }
+
+    // ── Native icon mirroring ─────────────────────────────────
+    //
+    // The original icon element is hidden; a plugin-owned element
+    // (.pp-tab-icon / .pp-header-icon, data-pp-mirror="1") shows a live copy
+    // of it. A MutationObserver on the original re-copies it whenever
+    // Obsidian or an add-on swaps it (Bases view switch, Canvas/Excalidraw
+    // state, file type change, rename to another extension, ...).
+
+    _mirrorRegistry() {
+        if (!this._mirrors) this._mirrors = new Map();   // srcEl -> { obs, dst }
+        return this._mirrors;
+    }
+
+    /** Signature of a native icon, ignoring the inline style we set ourselves. */
+    _nativeIconSignature(nodes) {
+        return nodes.map(function(n) {
+            if (n.nodeType !== 1) return n.textContent || "";
+            var c = n.cloneNode(true);
+            c.removeAttribute("style");
+            return c.outerHTML;
+        }).join("");
+    }
+
+    /**
+     * Mirror one native icon.
+     * @param {Element}  hostEl    element that owns the native icon
+     * @param {Function} getNodes  returns the native icon nodes right now
+     * @param {Element}  dstEl     plugin-owned element that displays the copy
+     * @param {Function} hideNative hides the native nodes
+     * @param {Function} fallback  returns an icon id when the DOM has no icon yet
+     */
+    _mirrorInto(hostEl, getNodes, dstEl, hideNative, fallback, watchEl) {
+        var self = this;
+        var registry = this._mirrorRegistry();
+
+        function sync() {
+            var nodes = getNodes();
+            if (!nodes.length) {
+                // The native tab shows no icon (e.g. an empty "New tab"):
+                // show none either.
+                if (dstEl.getAttribute("data-pp-sig") !== "") {
+                    dstEl.setAttribute("data-pp-sig", "");
+                    dstEl.empty();
+                    self._scheduleExplorerRefresh();
+                }
+                dstEl.style.display = "none";
+                return;
+            }
+            dstEl.style.display = "";
+            hideNative(nodes);
+            var sig = self._nativeIconSignature(nodes);
+            if (dstEl.getAttribute("data-pp-sig") === sig) return;
+            var firstSync = !dstEl.hasAttribute("data-pp-sig");
+            dstEl.setAttribute("data-pp-sig", sig);
+            if (!firstSync) self._scheduleExplorerRefresh();
+            dstEl.empty();
+            nodes.forEach(function(n) {
+                var clone = n.cloneNode(true);
+                if (clone.nodeType === 1) {
+                    clone.style.display = "";
+                    if (clone.tagName && clone.tagName.toLowerCase() === "svg")
+                        clone.classList.add("pp-svg-icon");
+                }
+                dstEl.appendChild(clone);
+            });
+        }
+
+        var prev = registry.get(hostEl);
+        if (prev && prev.dst === dstEl) { sync(); return; }
+        if (prev) prev.obs.disconnect();
+
+        var obs = new MutationObserver(function(muts) {
+            for (var i = 0; i < muts.length; i++) {
+                var m = muts[i];
+                if (m.type === "attributes" && m.attributeName === "data-pp-mirrored") continue;
+                if (!dstEl.contains(m.target)) { sync(); return; }
+            }
+        });
+        obs.observe(hostEl, { childList: true, subtree: true, attributes: true });
+        // The tab's own type/state (e.g. data-type="empty") can change which
+        // CSS hides the native icon.
+        if (watchEl) obs.observe(watchEl, {
+            attributes: true, attributeFilter: ["data-type", "class"] });
+        registry.set(hostEl, { obs: obs, dst: dstEl });
+        sync();
+    }
+
+    /**
+     * Hide originals with a stylesheet rule keyed on an attribute, not with
+     * inline styles on a specific element. Obsidian (or an add-on's view) may
+     * re-create the native icon element at any time; a rule still applies to
+     * the new element, so the original can never reappear next to our copy.
+     */
+    _ensureMirrorStyle(doc) {
+        doc = doc || document;
+        if (doc.getElementById("pp-mirror-style")) return;
+        var st = doc.createElement("style");
+        st.id = "pp-mirror-style";
+        st.textContent =
+            ".workspace-tab-header[data-pp-mirrored] .workspace-tab-header-inner-icon" +
+            "{display:none !important;}" +
+            ".view-header-icon[data-pp-mirrored] > :not(.pp-header-icon)" +
+            "{display:none !important;}";
+        doc.head.appendChild(st);
+    }
+
+    _leafHeaderIconEl(leaf) {
+        var containerEl = leaf.containerEl || (leaf.view && leaf.view.containerEl);
+        var leafEl = containerEl && containerEl.closest(".workspace-leaf");
+        return leafEl ? leafEl.querySelector(
+            ".workspace-leaf-content .view-header .view-header-icon") : null;
+    }
+
+    /**
+     * True when at least one native icon element is really displayed.
+     * Obsidian/themes can keep an icon in the DOM but hide it with CSS (an
+     * empty "New tab" is the classic case); copying such an icon would make
+     * it appear. The plugin's own hiding rule is lifted for the check.
+     */
+    _nativeIconShown(markEl, els) {
+        if (!els.length) return false;
+        // The older custom-icon code hides the native icon with an inline
+        // display:none and never undoes it. While mirrored, the stylesheet
+        // rule does the hiding, so a leftover inline value must not make the
+        // icon look "naturally hidden".
+        els.forEach(function(el) {
+            if (el.nodeType === 1 && el.style && el.style.display === "none") el.style.display = "";
+        });
+        var had = markEl.hasAttribute("data-pp-mirrored");
+        if (had) markEl.removeAttribute("data-pp-mirrored");
+        var shown = false;
+        try {
+            var win = markEl.ownerDocument.defaultView || window;
+            shown = els.some(function(el) {
+                if (el.nodeType !== 1) return false;
+                var cs = win.getComputedStyle(el);
+                return cs.display !== "none" && cs.visibility !== "hidden" &&
+                       parseFloat(cs.opacity) !== 0;
+            });
+        } catch (e) { shown = true; }
+        if (had) markEl.setAttribute("data-pp-mirrored", "1");
+        return shown;
+    }
+
+    _mirrorLeafIcons(leaf) {
+        var self  = this;
+        var tabEl = leaf.tabHeaderEl;
+        if (!tabEl) return;
+        this._ensureMirrorStyle(tabEl.ownerDocument);
+
+        // Icon id as a last resort, when the DOM has no icon to copy yet.
+        var origId = function() {
+            var v = leaf.view;
+            if (!v) return null;
+            var fn = v._pp_origGetIcon || v.getIcon;
+            var id = typeof fn === "function" ? fn.call(v) : null;
+            return id || v.icon || null;
+        };
+
+        // Tab header icon (flat and stacked tabs). The host is the whole
+        // header-inner so a re-created icon element is still noticed.
+        var inner = tabEl.querySelector(".workspace-tab-header-inner");
+        if (inner && inner.querySelector(".workspace-tab-header-inner-icon")) {
+            var mirror = inner.querySelector(".pp-tab-icon");
+            if (!mirror) {
+                mirror = document.createElement("div");
+                mirror.classList.add("pp-tab-icon");
+                var titleEl = inner.querySelector(".workspace-tab-header-inner-title");
+                if (titleEl) inner.insertBefore(mirror, titleEl);
+                else inner.appendChild(mirror);
+            }
+            if (mirror.hasAttribute("data-icon")) {
+                mirror.removeAttribute("data-icon");
+                mirror.removeAttribute("data-pp-sig");
+            }
+            mirror.setAttribute("data-pp-mirror", "1");
+            tabEl.setAttribute("data-pp-mirrored", "1");
+            this._mirrorInto(
+                inner,
+                function() {
+                    var nativeEl = inner.querySelector(".workspace-tab-header-inner-icon");
+                    if (!nativeEl || !self._nativeIconShown(tabEl, [nativeEl])) return [];
+                    return Array.prototype.slice.call(nativeEl.childNodes);
+                },
+                mirror,
+                function() {},
+                origId,
+                tabEl
+            );
+        }
+
+        // View-header icon (bar above the content)
+        var headerIcon = this._leafHeaderIconEl(leaf);
+        if (headerIcon) {
+            var hMirror = headerIcon.querySelector(".pp-header-icon");
+            if (!hMirror) {
+                hMirror = document.createElement("div");
+                hMirror.classList.add("pp-header-icon");
+                headerIcon.appendChild(hMirror);
+            }
+            if (hMirror.hasAttribute("data-icon")) {
+                hMirror.removeAttribute("data-icon");
+                hMirror.removeAttribute("data-pp-sig");
+            }
+            hMirror.setAttribute("data-pp-mirror", "1");
+            headerIcon.setAttribute("data-pp-mirrored", "1");
+            this._mirrorInto(
+                headerIcon,
+                function() {
+                    var kids = Array.prototype.filter.call(headerIcon.children, function(c) {
+                        return !c.classList.contains("pp-header-icon");
+                    });
+                    return self._nativeIconShown(headerIcon, kids) ? kids : [];
+                },
+                hMirror,
+                function() {},
+                origId
+            );
+        }
+    }
+
+    /**
+     * Stop mirroring a leaf: disconnect observers, remove mirror elements
+     * and show the native icon again. With keepElements=true only the
+     * observers and the mirror marker go (a custom icon takes the element over).
+     */
+    _unmirrorLeaf(leaf, keepElements) {
+        var registry = this._mirrorRegistry();
+        var tabEl = leaf.tabHeaderEl;
+        var inner = tabEl && tabEl.querySelector(".workspace-tab-header-inner");
+        var headerIcon = this._leafHeaderIconEl(leaf);
+
+        [inner, headerIcon].forEach(function(host) {
+            var entry = host && registry.get(host);
+            if (entry) { entry.obs.disconnect(); registry.delete(host); }
+        });
+
+        [tabEl, headerIcon].forEach(function(host) {
+            if (!host) return;
+            host.removeAttribute("data-pp-mirrored");
+            host.querySelectorAll("[data-pp-mirror]").forEach(function(el) {
+                if (keepElements) {
+                    el.removeAttribute("data-pp-mirror");
+                    el.removeAttribute("data-pp-sig");
+                    // The mirror hides an empty tab's element inline; a custom
+                    // icon taking it over must be visible again.
+                    el.style.display = "";
+                } else {
+                    el.remove();
+                }
+            });
+        });
+    }
+
+    /** Disconnect observers whose native icon left the DOM (closed tabs). */
+    _pruneMirrors() {
+        if (!this._mirrors) return;
+        var registry = this._mirrors;
+        registry.forEach(function(entry, host) {
+            if (!host.isConnected) { entry.obs.disconnect(); registry.delete(host); }
+        });
     }
 
     /**
@@ -2016,6 +2526,9 @@ module.exports = class StyleshVault extends Plugin {
     updateFileExplorer() {
         if (!this.settings.showFileExplorerIcons) return;
         var self = this;
+        var openIcons = this.settings.mirrorNativeIcons
+            ? this._collectOpenFileIcons() : null;
+        this._resetTypeIconCacheIfRegistryChanged();
 
         this.app.workspace.getLeavesOfType("file-explorer").forEach(function(leaf) {
             leaf.view.containerEl.querySelectorAll(
@@ -2025,23 +2538,27 @@ module.exports = class StyleshVault extends Plugin {
                 var file      = self.app.vault.getAbstractFileByPath(path);
                 var iconValue = null;
                 var isFolder  = false;
+                var nativeSvg = null;
 
                 if (file instanceof TFile) {
                     iconValue = self._getIconValueForPath(file.path);
+                    if (!iconValue && openIcons) {
+                        nativeSvg = self._nativeFileIcon(file, openIcons);
+                    }
                 } else if (file instanceof TFolder) {
                     iconValue = self.settings.folderIcons[file.path] || "lucide-folder";
                     isFolder  = true;
                 }
 
-                self.renderFileExplorerIcon(item, iconValue, path, isFolder);
+                self.renderFileExplorerIcon(item, iconValue, path, isFolder, nativeSvg);
             });
         });
     }
 
-    renderFileExplorerIcon(itemEl, iconValue, sourcePath, isFolder) {
+    renderFileExplorerIcon(itemEl, iconValue, sourcePath, isFolder, nativeSvg) {
         var iconEl = itemEl.querySelector(".pp-file-icon");
 
-        if (!iconValue && !isFolder) {
+        if (!iconValue && !isFolder && !nativeSvg) {
             if (iconEl) iconEl.remove();
             return;
         }
@@ -2056,10 +2573,133 @@ module.exports = class StyleshVault extends Plugin {
             else       itemEl.appendChild(iconEl);
         }
 
+        // No custom icon: show the icon Obsidian itself uses for this file
+        if (!iconValue && nativeSvg) {
+            var key = "native:" + this._nativeIconSignature([nativeSvg]);
+            if (iconEl.getAttribute("data-icon") !== key) {
+                iconEl.setAttribute("data-icon", key);
+                iconEl.empty();
+                var clone = nativeSvg.cloneNode(true);
+                clone.style.display = "";
+                clone.classList.add("pp-svg-icon");
+                iconEl.appendChild(clone);
+            }
+            return;
+        }
+
         if (iconEl.getAttribute("data-icon") !== iconValue) {
             iconEl.setAttribute("data-icon", iconValue || "");
             this.appendIconContent(iconEl, iconValue, sourcePath);
         }
+    }
+
+    // ── Native file icons for the explorer ────────────────────
+    //
+    // Obsidian draws no icons in the file explorer, so the "original" icon of
+    // a file is the one its tab would show. It is learned by behaviour:
+    //   1. file open in a tab -> copy that tab's live native icon (this keeps
+    //      dynamic icons such as Bases/Canvas in sync);
+    //   2. otherwise ask the view Obsidian itself registered for the file's
+    //      extension what icon it uses (cached per extension, nothing hardcoded).
+
+    _scheduleExplorerRefresh() {
+        if (!this._explorerRefresh) {
+            var self = this;
+            this._explorerRefresh = debounce(function() {
+                if (self.settings.showFileExplorerIcons) self.updateFileExplorer();
+            }, 200, true);
+        }
+        this._explorerRefresh();
+    }
+
+    /** Map: vault path -> native <svg> of its open tab. */
+    _collectOpenFileIcons() {
+        var self = this, map = new Map();
+        this.app.workspace.iterateAllLeaves(function(leaf) {
+            var tabEl = leaf.tabHeaderEl;
+            if (!tabEl || !self._isFileLeaf(leaf)) return;
+            var p = self._leafFilePath(leaf);
+            if (!p || map.has(p)) return;
+            var svg = null;
+            var v = leaf.view;
+            if (!leaf.isDeferred && v && typeof v.getIcon === "function") {
+                try {
+                    var id = (v._pp_origGetIcon || v.getIcon).call(v);
+                    if (id) {
+                        var holder = document.createElement("div");
+                        setIcon(holder, id);
+                        svg = holder.querySelector("svg");
+                    }
+                } catch (e) { svg = null; }
+            }
+            if (!svg && !tabEl.hasAttribute("data-pp-icon")) {
+                var host = tabEl.querySelector(".workspace-tab-header-inner-icon");
+                svg = host && host.querySelector("svg");
+            }
+            if (svg) {
+                map.set(p, svg);
+                var m = /\.([^.\/]+)$/.exec(p);
+                if (m && !map.has("ext:" + m[1].toLowerCase()))
+                    map.set("ext:" + m[1].toLowerCase(), svg);
+            }
+        });
+        return map;
+    }
+
+    _nativeFileIcon(file, openIcons) {
+        var live = openIcons.get(file.path);
+        if (live) return live;
+        var ext = (file.extension || "").toLowerCase();
+        var byType = this._typeIconSvg(ext, file);
+        if (byType) return byType;
+        // Registry lookup failed: borrow the icon of any open file with the
+        // same extension (what the same kind of tab shows).
+        return openIcons.get("ext:" + ext) || null;
+    }
+
+    _resetTypeIconCacheIfRegistryChanged() {
+        var reg = this.app.viewRegistry;
+        if (!reg) return;
+        var sig = Object.keys(reg.typeByExtension || {}).length + ":" +
+                  Object.keys(reg.viewByType || {}).length;
+        if (this._typeIconSig !== sig) {
+            this._typeIconSig = sig;
+            this._typeIconCache = new Map();
+        }
+    }
+
+    /** Icon of the view Obsidian registered for an extension (cached). */
+    _typeIconSvg(ext, file) {
+        if (!ext) return null;
+        if (!this._typeIconCache) this._typeIconCache = new Map();
+        if (this._typeIconCache.has(ext)) return this._typeIconCache.get(ext);
+
+        var svg = null, view = null;
+        try {
+            var reg  = this.app.viewRegistry;
+            var type = reg.getTypeByExtension
+                ? reg.getTypeByExtension(ext)
+                : (reg.typeByExtension || {})[ext];
+            var creator = type && reg.viewByType ? reg.viewByType[type] : null;
+            if (creator) {
+                var detached = typeof WorkspaceLeaf === "function"
+                    ? new WorkspaceLeaf(this.app) : null;
+                view = creator(detached);
+                // Views whose icon depends on the file get the file first.
+                if (file && view && "file" in view) { try { view.file = file; } catch (e) {} }
+                var id = view && typeof view.getIcon === "function" ? view.getIcon() : null;
+                if (id) {
+                    var holder = document.createElement("div");
+                    setIcon(holder, id);
+                    svg = holder.querySelector("svg");
+                }
+            }
+        } catch (e) {
+            svg = null;
+        }
+        try { if (view && view.unload) view.unload(); } catch (e) {}
+        this._typeIconCache.set(ext, svg);
+        return svg;
     }
 
     // ── CSS helpers ───────────────────────────────────────────
@@ -3313,6 +3953,10 @@ class StyleshVaultSettingTab extends PluginSettingTab {
         this._toggle("Icon next Title", null, "iconInTitle",
         function() { this.plugin.updateCssVariables(); this.plugin.updateAllViews(); }.bind(this));
         this._toggle("File Explorer icons", null, "showFileExplorerIcons");
+        this._toggle("Mirror native icons",
+            "Draw default tab and explorer icons with the plugin. Sidebars excluded.",
+            "mirrorNativeIcons",
+            function() { this.plugin.forceRefreshAllIcons(); }.bind(this));
         this._text("Icon Size", null, "iconSize", Number);
 
         containerEl.createEl("h2", { text: "Banners" });

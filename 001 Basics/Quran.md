@@ -13,7 +13,7 @@ link pages:
   - "[[قارئي القرآن المفضلين لدي|Favorite Quran Readers]]"
   - "[[warsh.pdf]]"
   - "[[Tracker A]]"
-  - "[[Mawaidh]]"
+  - "[[Mawaidh#سور من القرآن|Mawaidh]]"
   - "[[Quotes]]"
   - "[[Tj Notes]]"
 banner: https://miro.medium.com/v2/resize:fit:1400/format:webp/1*00sBkztoRQqP2tc08w6LBw.jpeg
