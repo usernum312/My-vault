@@ -30,7 +30,7 @@ if (files.length > 0) {
 ```dataviewjs
 // 2. كود : نقل ملفات Snippet (صامت تماماً)
 const sourceFolder = "002 Notes/001 Notes";
-const archiveFolder = "002 Notes/004 Archived Notes/Snippets/Various snippets";
+const archiveFolder = "002 Notes/001 Notes";
 
 const snippetFiles = app.vault.getFiles()
     .filter(file => file.path.startsWith(sourceFolder))
@@ -39,6 +39,7 @@ const snippetFiles = app.vault.getFiles()
         if (!cache?.frontmatter) return false;
         const Topic = cache.frontmatter["Categories"];
         if (!Topic) return false;
+        if (sourceFolder===archiveFolder) return false;
         if (Array.isArray(Topic)) return Topic.includes("[[Snippet|Snippet]]");
         if (typeof Topic === "string") return Topic === "[[Snippet|Snippet]]";
         return false;
@@ -453,7 +454,7 @@ const todayDash = moment().format("YYYY-MM-DD");
 const todayParts = moment().format("MMM DD YYYY");
 
 const dictionary = ["note-fold", "search", "vConsole", "theme", "communityPluginSortOrder", "pdfjs.sidebarView", "file-explorer-unfold", "last-plugin-update-check"];
-const excludes = ["Azkaru", "Interesting Topic"];
+const excludes = ["Book inclusions", "Interesting Topic"];
 const keysToDelete = [];
 
 const dateDashRegex = /\d{4}-\d{2}-\d{2}/;
@@ -636,13 +637,10 @@ const junkPath = '.trash/junk';
     const listing = await adapter.list(trashPath);
     let movedCount = 0;
 
-    // Filter files to only include those directly in the trashPath, not in subfolders
     const filesToProcess = listing.files.filter(filePath => {
-        // Skip files already in the junk folder
         if (filePath.startsWith(junkPath)) {
             return false;
         }
-        // Check if the file is a direct child of trashPath (i.e., no '/' after trashPath/)
         const relativePath = filePath.substring(trashPath.length + 1);
         return relativePath.indexOf('/') === -1;
     });
@@ -655,7 +653,6 @@ const junkPath = '.trash/junk';
         let targetPath = `${junkPath}/${fileName}`;
         let counter = 0;
 
-        // Check for existence and generate a unique name if needed
         while (await adapter.exists(targetPath)) {
             counter++;
             const newFileName = `${fileBaseName} (${counter})${fileExtension}`;
@@ -672,7 +669,22 @@ const junkPath = '.trash/junk';
 })();
 ```
 ```dataviewjs
-// 16. منظف الأيام: التخلص من الايام الضائعة
+// 16. مجدد المهام: تجديد المهام المنجزه الى مهام فارغه
+const todayDate = moment().format("YYYY-MM-DD");
+const lastRun = localStorage.getItem("daily_cleaner_last_run");
+const target = "003 Daily/Daily Tasks.md";
+
+if (lastRun !== todayDate) {
+  const file = app.vault.getAbstractFileByPath(target);
+    if (file) {
+        await app.vault.process(file, (content) => {
+            return content.replace(/- \[x\]/gi, "- [ ]");
+        });
+    }
+}
+```
+```dataviewjs
+// 17. منظف الأيام: التخلص من الايام الضائعة
 const lastRun = localStorage.getItem("daily_cleaner_last_run");
 const todayDate = moment().format("YYYY-MM-DD");
 const sourceFolder = "003 Daily/002 Archived Diaries";

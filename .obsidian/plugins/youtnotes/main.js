@@ -537,7 +537,7 @@ class TranscriptFormatter {
     // Group by chapter when chapters are available
     const chapterMap = new Map();
     for (const line of lines) {
-      const chapter = line.chapterTitle || "No Chapter";
+      const chapter = line.chapterTitle || "<!-- No Chapter -->";
       if (!chapterMap.has(chapter)) chapterMap.set(chapter, []);
       chapterMap.get(chapter).push(line.text.trim());
     }
@@ -600,7 +600,7 @@ class TranscriptFormatter {
 
     const chapterMap = new Map();
     for (const block of blocks) {
-      const chapter = block.chapterTitle || "No Chapter";
+      const chapter = block.chapterTitle || "<!-- No Chapter -->";
       if (!chapterMap.has(chapter)) chapterMap.set(chapter, []);
       chapterMap.get(chapter).push(block);
     }

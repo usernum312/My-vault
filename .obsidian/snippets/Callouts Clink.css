@@ -37,9 +37,10 @@
 }
 
 /* QUOTE CALLOUT */
-:has(.callout[data-callout="bookquote"]) {
-     --text-highlight-bg: color-mix(in srgb,#9B6767 50%, var(--background-primary));
+:is(.callout, .HyperMD-quote):is([data-callout="bookquote"],[callout-label="bookquote"]) {
+    --text-highlight-bg: color-mix(in srgb,#9B6767 50%, var(--background-primary));
     em,.cm-em { color: #d97706; font-style: normal; }
+    mark, .cm-highlight { background-color: var(--text-highlight-bg) !important; }
 }
 .callout[data-callout="bookquote"] {
     --callout-color: #9D9EA2;

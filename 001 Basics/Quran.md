@@ -11,7 +11,6 @@ cssclasses:
   - rm-lk-ln-ab
 link pages:
   - "[[قارئي القرآن المفضلين لدي|Favorite Quran Readers]]"
-  - "[[warsh.pdf]]"
   - "[[Tracker A]]"
   - "[[Mawaidh#سور من القرآن|Mawaidh]]"
   - "[[Quotes]]"
@@ -55,6 +54,8 @@ Categories:
 [[warsh.pdf#page=350|سورة النور صفحة 350]] -
 
 [[warsh.pdf#page=396|سورة العنكبوت صفحة 396]] -
+
+[[warsh.pdf#page=434|سورة فاطر صفحة 434]] -
 
 [[warsh.pdf#page=446|سورة الصافات صفحة 446]] -
 

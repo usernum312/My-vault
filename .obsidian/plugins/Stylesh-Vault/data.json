@@ -1,7 +1,7 @@
 {
   "enableBanner": true,
   "bannerProperty": "banner",
-  "ShowHiddenPropsWhileEditing": true,
+  "ShowHiddenPropsWhileEditing": false,
   "bannerPositionProperty": "banner_y",
   "bannerHeight": 170,
   "bannerMargin": 0,

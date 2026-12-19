@@ -1,8 +1,19 @@
-const { Plugin, ItemView, Modal, FuzzySuggestModal, Notice, MarkdownView, MarkdownRenderer, MarkdownRenderChild, setIcon, PluginSettingTab, requestUrl, parseYaml, getAllTags, Platform } = require('obsidian');
+const { Plugin, ItemView, Modal, FuzzySuggestModal, Notice, MarkdownView, MarkdownRenderer, MarkdownRenderChild, setIcon, PluginSettingTab, requestUrl, parseYaml, getAllTags, Platform, getIconIds, apiVersion, loadPdfJs } = require('obsidian');
 
 const VIEW_TYPE = 'ai-sidebar';
 
 const VIEW_TYPE_CHAT_PAGE = 'ai-chat-page';
+const VIEW_TYPE_FILE_REVIEW = 'ai-file-review';
+/** Which command each item in the ⌘ shortcuts menu runs (null: no command, menu only). */
+const SHORTCUT_COMMANDS = {
+  newConversation: 'ai-new-conversation',
+  renameConversation: 'ai-rename-conversation',
+  saveConversation: 'ai-save-conversation',
+  openChatPage: 'ai-open-chat-page',
+  askSelection: 'ai-ask-selection',
+  editSelection: 'ai-edit-selection',
+  settings: null
+};
 
 const DEFAULT_SETTINGS = {
   baseUrl: "http://127.0.0.1:11434",
@@ -14,13 +25,17 @@ const DEFAULT_SETTINGS = {
   timeoutMs: 120000,
   showTokenCounter: true,
   shortcuts: {
-    newConversation: 'Ctrl+Shift+N',
-    saveConversation: 'Ctrl+Shift+S',
-    settings: 'Ctrl+Shift+P',
-    askSelection: 'Ctrl+Shift+A',
-    editSelection: 'Ctrl+Shift+E'
+    newConversation: '',
+    saveConversation: '',
+    settings: '',
+    askSelection: '',
+    editSelection: ''
   },
   conversationsFolder: "AI Conversations",
+  // Keep a Markdown copy of each conversation up to date in the folder above (off by default).
+  autosaveConversations: false,
+  // File name for saved conversations. Tokens: {title} {date} {time} {year} {month} {day} {id}
+  conversationNameTemplate: "{title}",
   aiFolder: "",              // vault folder the AI owns (soul.md, memory.md, user.md, Skills, Commands, Agents); empty = not set
   soulInjection: true,       // inject soul.md as layer 1 (only does anything once aiFolder is set)
   skillsEnabled: true,       // Skills/ in the AI folder (inactive until aiFolder is set)
@@ -64,7 +79,7 @@ const DEFAULT_SETTINGS = {
   geminiModel: "gemini-1.5-flash",
   geminiEndpoint: "https://generativelanguage.googleapis.com/v1beta/models",
   anthropicApiKey: "",
-  anthropicModel: "claude-3-haiku-20240307",
+  anthropicModel: "claude-haiku-5-5",
   anthropicEndpoint: "https://api.anthropic.com/v1/messages",
   customApiKey: "",
   customModel: "",
@@ -85,6 +100,44 @@ const DEFAULT_SETTINGS = {
   // ---- File operations (create/edit/copy/move files in the vault) ----
   // 'disabled' | 'restricted' | 'full'
   fileOpsScope: 'disabled',
+  // How the AI edits files: 'text' (@@FILE_OP@@ markers, every model), 'auto' (built-in tools when the model takes tools, else text), 'tools' (built-in tools; told not to use markers).
+  toolsMode: 'text',
+  // How many AI file changes the Undo command can step back through (1-100).
+  keepUndoEntries: 20,
+  // Set once the notice about the removed default shortcuts has been shown.
+  hotkeyNoticeShown: false,
+  // Vault search: a local index of your notes (titles, headings, tags, text) for the search window, Relevant Notes and the AI.
+  vaultSearchEnabled: true,
+  vaultSearchExclude: [],
+  vaultSearchIncludeChats: false,
+  // YouTube transcripts: the folder saved transcripts go to, the preferred caption language, and the AI tool.
+  youtubeEnabled: true,
+  youtubeFolder: 'YouTube',
+  youtubeLanguage: 'en',
+  // Anthropic prompt caching: the tool list, system prompt and conversation so far are cached for a few minutes, so repeated rounds cost less and start faster.
+  promptCaching: true,
+  // Commands you define yourself: [{ id, name, prompt }] with {selection}, {activeNote}, {folder}, {#tag} in the prompt.
+  customCommands: [],
+  // Keep a debug log in the plugin folder (off by default).
+  debugMode: false,
+  // Where the plain "open the assistant" button and command put it: 'sidebar' or 'tab' (the dedicated chat page).
+  defaultOpenArea: 'sidebar',
+  // How the AI is allowed to act: 'ask' (your per-tool rules), 'acceptEdits' (file changes need no prompt or review), 'bypass' (no prompts at all; Deny rules still apply).
+  permissionMode: 'ask',
+  // Notices (all off by default): tell me when a long reply finishes, or when the AI is waiting for me.
+  notifyOnDone: false,
+  notifyOnPermission: false,
+  notifySound: false,
+  notifyMinSeconds: 20,
+  notifyOnlyWhenAway: true,
+  // Where AI file changes are reviewed: 'window' (a popup) or 'tab' (a workspace tab, Obsidian stays usable).
+  reviewSurface: 'window',
+  // Most model <-> tool round trips in one reply (2-20).
+  maxToolIterations: 8,
+  // Edits inside these vault folders are applied without the review window (per-folder, default none).
+  autoAcceptFolders: [],
+  // Show new files for review before creating them.
+  previewNewFiles: false,
   // Vault-relative folders the AI is confined to when fileOpsScope === 'restricted'.
   // Any of these (and anything inside them) is allowed.
   fileOpsPaths: ['AI Files'],
@@ -283,8 +336,8 @@ function _setBidiDir(el, text, fallback) {
   let d = detectInputDirection(text, 'auto');
   if (d === 'auto') d = fallback;
   if (el.getAttribute('dir') !== d) el.setAttribute('dir', d);
-  el.style.removeProperty('text-align');
-  el.style.removeProperty('unicode-bidi');
+  aipSet(el, 'textAlign', '');
+  aipSet(el, 'unicodeBidi', '');
   return d;
 }
 
@@ -322,8 +375,8 @@ function applyAutoTextDirection(el, text) {
   const baseDetected = detectInputDirection(whole, 'auto');
   const base = baseDetected === 'auto' ? 'ltr' : baseDetected;
   el.setAttribute('dir', baseDetected === 'auto' ? 'auto' : base);
-  el.style.removeProperty('unicode-bidi');
-  el.style.textAlign = 'start';
+  aipSet(el, 'unicodeBidi', '');
+  aipSet(el, 'textAlign', 'start');
   if (!hasBlocks) return;
 
   // Paragraphs, headings, quotes…
@@ -342,18 +395,18 @@ function applyAutoTextDirection(el, text) {
     const outer = l.parentElement && l.parentElement.closest('[dir]');
     _setBidiDir(l, joined, (outer && outer.getAttribute('dir') === 'rtl') ? 'rtl' : (outer && outer.getAttribute('dir') === 'ltr') ? 'ltr' : base);
     const d = l.getAttribute('dir');
-    items.forEach(i => { i.setAttribute('dir', d); i.style.removeProperty('text-align'); });
+    items.forEach(i => { i.setAttribute('dir', d); aipSet(i, 'textAlign', ''); });
   });
 
   // Tables: one direction per table.
   el.querySelectorAll('table').forEach(t => {
     const cells = Array.from(t.querySelectorAll('th, td'));
     const d = _setBidiDir(t, cells.map(c => c.textContent).join('\n'), base);
-    cells.forEach(c => { c.setAttribute('dir', d); c.style.removeProperty('text-align'); });
+    cells.forEach(c => { c.setAttribute('dir', d); aipSet(c, 'textAlign', ''); });
   });
 
   // Code stays left-to-right.
-  el.querySelectorAll('pre').forEach(p => { p.setAttribute('dir', 'ltr'); p.style.textAlign = 'left'; });
+  el.querySelectorAll('pre').forEach(p => { p.setAttribute('dir', 'ltr'); aipSet(p, 'textAlign', 'left'); });
 }
 
 // ---- Direction handling for text INPUT boxes (Arabic / Hebrew / mixed text) ----
@@ -398,13 +451,13 @@ function enableSmartInputDirection(el) {
   // NOTE: no `unicode-bidi: plaintext` here. It makes the browser lay lines out by their own first
   // letter while caret movement still follows the dir attribute, which reverses the arrow keys and
   // puts the caret at the wrong end when tapping the empty area after a line.
-  el.style.unicodeBidi = 'normal';
+  aipSet(el, 'unicodeBidi', 'normal');
   const refresh = () => {
     const cur = el.getAttribute('dir') || 'auto';
     const next = detectInputDirection(el.value, cur);
     if (next !== cur) el.setAttribute('dir', next);
-    el.style.textAlign = next === 'rtl' ? 'right' : 'left';
-    if (next === 'auto') el.style.textAlign = 'start';
+    aipSet(el, 'textAlign', next === 'rtl' ? 'right' : 'left');
+    if (next === 'auto') aipSet(el, 'textAlign', 'start');
   };
   el.setAttribute('dir', 'auto');
   el.addEventListener('input', refresh);
@@ -1532,8 +1585,9 @@ class PatchEngine {
   static _fuzzySpans(text, search, level) {
     const norm = level === 1 ? (s => s.replace(/[ \t\r]+$/, '')) : (s => s.trim());
     const sLinesRaw = search.replace(/\r\n/g, '\n').split('\n');
-    while (sLinesRaw.length && sLinesRaw[0].trim() === '') sLinesRaw.shift();
-    while (sLinesRaw.length && sLinesRaw[sLinesRaw.length - 1].trim() === '') sLinesRaw.pop();
+    let leadStripped = 0, trailStripped = 0;
+    while (sLinesRaw.length && sLinesRaw[0].trim() === '') { sLinesRaw.shift(); leadStripped++; }
+    while (sLinesRaw.length && sLinesRaw[sLinesRaw.length - 1].trim() === '') { sLinesRaw.pop(); trailStripped++; }
     if (!sLinesRaw.length) return [];
     const sLines = sLinesRaw.map(norm);
 
@@ -1558,10 +1612,47 @@ class PatchEngine {
       const crlf = lines[i + sLines.length - 1].endsWith('\r') || lines[i].endsWith('\r');
       const fileIndent = (lines[i].match(/^[ \t]*/) || [''])[0];
       const searchIndent = (sLinesRaw[0].match(/^[ \t]*/) || [''])[0];
+      // Per-line indentation pairs (search indent -> file indent), used when every pair is consistent.
+      const indentMap = new Map();
+      let consistent = true, ratio = 0;
+      if (level === 2) {
+        for (let j = 0; j < sLinesRaw.length; j++) {
+          if (!sLinesRaw[j].trim()) continue;
+          const si = (sLinesRaw[j].match(/^[ \t]*/) || [''])[0];
+          const fi = (lines[i + j].match(/^[ \t]*/) || [''])[0];
+          if (indentMap.has(si) && indentMap.get(si) !== fi) consistent = false;
+          indentMap.set(si, fi);
+          if (!ratio && /^ +$/.test(si) && /^\t+$/.test(fi)) ratio = si.length / fi.length;   // e.g. 4 spaces per tab
+        }
+      }
       span.replaceXform = (rep) => {
-        let out = rep;
-        if (level === 2 && fileIndent !== searchIndent) {
-          out = rep.split('\n').map(l => {
+        // Drop the edge blank lines that were stripped from the search, so a trailing newline
+        // in SEARCH/REPLACE never adds or removes a newline at the match site.
+        let rl = rep.split('\n');
+        for (let n = 0; n < leadStripped && rl.length > 1 && rl[0].trim() === ''; n++) rl.shift();
+        for (let n = 0; n < trailStripped && rl.length > 1 && rl[rl.length - 1].trim() === ''; n++) rl.pop();
+        let out = rl.join('\n');
+        if (level === 2 && (consistent && indentMap.size)) {
+          out = out.split('\n').map(l => {
+            if (!l.trim()) return l;
+            const ws = (l.match(/^[ \t]*/) || [''])[0];
+            const body = l.slice(ws.length);
+            if (indentMap.has(ws)) return indentMap.get(ws) + body;
+            if (ratio && /^ +$/.test(ws)) {
+              const tabs = Math.floor(ws.length / ratio);
+              return '\t'.repeat(tabs) + ' '.repeat(ws.length - tabs * ratio) + body;
+            }
+            if (fileIndent !== searchIndent) {
+              if (fileIndent.startsWith(searchIndent)) return fileIndent.slice(searchIndent.length) + l;
+              if (searchIndent.startsWith(fileIndent)) {
+                const drop = searchIndent.slice(fileIndent.length);
+                return l.startsWith(drop) ? l.slice(drop.length) : l;
+              }
+            }
+            return l;
+          }).join('\n');
+        } else if (level === 2 && fileIndent !== searchIndent) {
+          out = out.split('\n').map(l => {
             if (!l.trim()) return l;
             if (fileIndent.startsWith(searchIndent)) return fileIndent.slice(searchIndent.length) + l;
             if (searchIndent.startsWith(fileIndent)) {
@@ -1579,6 +1670,76 @@ class PatchEngine {
     return spans;
   }
 
+  /**
+   * Unicode folding used by tier 4. Maps smart quotes, dashes, ellipsis and
+   * exotic spaces to ASCII, then applies NFKC. Returns the folded string plus
+   * a position map so spans can be translated back to the ORIGINAL text.
+   */
+  static _foldChar(ch) {
+    if (/[\u2018\u2019\u201A\u201B\u2032\u00B4\u0060]/.test(ch)) return "'";
+    if (/[\u201C\u201D\u201E\u201F\u2033]/.test(ch)) return '"';
+    if (/[\u2010-\u2015\u2212]/.test(ch)) return '-';
+    if (/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/.test(ch)) return ' ';
+    if (/[\u200B\u200C\u200D\u2060\uFEFF\u00AD]/.test(ch)) return '';
+    if (ch === '\u2026') return '...';
+    return ch.normalize('NFKC');
+  }
+
+  static _fold(text) {
+    let out = '';
+    const starts = [], ends = [];
+    const cps = Array.from(text);
+    let i = 0;
+    for (let n = 0; n < cps.length; n++) {
+      // A base character plus its combining marks is folded as one unit, so "e" + U+0301 equals "é".
+      let cluster = cps[n];
+      while (n + 1 < cps.length && /^\p{M}$/u.test(cps[n + 1])) { cluster += cps[n + 1]; n++; }
+      const f = cluster.length > cps[n].length || /\p{M}/u.test(cluster)
+        ? Array.from(cluster.normalize('NFKC')).map(c => PatchEngine._foldChar(c)).join('')
+        : PatchEngine._foldChar(cluster);
+      const sIdx = i, e = i + cluster.length;
+      for (let k = 0; k < f.length; k++) { starts.push(sIdx); ends.push(e); }
+      out += f;
+      i = e;
+    }
+    return { out, starts, ends };
+  }
+
+  /** Tier 4: exact match after Unicode folding of both sides, mapped back to original offsets. */
+  static _unicodeSpans(text, search, word) {
+    const t = PatchEngine._fold(text);
+    const s = PatchEngine._fold(search).out;
+    if (!s.trim()) return [];
+    const spans = [];
+    let from = 0, idx;
+    while ((idx = t.out.indexOf(s, from)) !== -1) {
+      const endN = idx + s.length;
+      // Re-check: the match must begin and end on a whole character of the original text
+      // (never inside an expanded one such as a ligature).
+      if ((idx > 0 && t.starts[idx] === t.starts[idx - 1]) || (endN < t.out.length && t.starts[endN] === t.starts[endN - 1])) { from = idx + 1; continue; }
+      from = endN;   // matches never overlap
+      const start = t.starts[idx];
+      const end = t.ends[endN - 1];
+      if (word) {
+        if (PatchEngine._isWordChar(text[start]) && PatchEngine._isWordChar(text[start - 1])) continue;
+        if (PatchEngine._isWordChar(text[end - 1]) && PatchEngine._isWordChar(text[end])) continue;
+      }
+      spans.push({ start, end, replaceXform: null });
+    }
+    return spans;
+  }
+
+  /** Tier 5: tolerate stray leading/trailing newlines on the search text. */
+  static _newlineSpans(text, search, word) {
+    const trimmed = search.replace(/^(?:\r?\n)+|(?:\r?\n)+$/g, '');
+    if (!trimmed || trimmed === search) return [];
+    const spans = PatchEngine._exactSpans(text, trimmed, word);
+    for (const sp of spans) {
+      sp.replaceXform = (r) => r.replace(/^(?:\r?\n)+|(?:\r?\n)+$/g, '');
+    }
+    return spans;
+  }
+
   static _dice(a, b) {
     if (a.length < 2 || b.length < 2) return a === b ? 1 : 0;
     const grams = new Map();
@@ -1592,8 +1753,32 @@ class PatchEngine {
     return (2 * hit) / (a.length + b.length - 2);
   }
 
+  /** Up to `limit` most similar file lines (>= 0.5 similarity), each trimmed to 200 chars. */
+  static _closestCandidates(text, search, limit = 3) {
+    const target = (search.split('\n').find(l => l.trim()) || '').trim();
+    if (!target) return [];
+    const lines = text.split('\n');
+    const cap = Math.min(lines.length, 6000);
+    const scored = [];
+    for (let i = 0; i < cap; i++) {
+      const t = lines[i].trim();
+      if (!t) continue;
+      const sc = PatchEngine._dice(target, t);
+      if (sc >= 0.5) scored.push({ line: i + 1, score: sc, text: t.slice(0, 200) });
+    }
+    return scored.sort((a, b) => b.score - a.score).slice(0, limit);
+  }
+
   /** Finds the file line most similar to the first search line, to help the AI self-correct. */
   static _closestHint(text, search) {
+    const c = PatchEngine._closestCandidates(text, search, 3);
+    if (!c.length) return '';
+    if (c.length === 1) return ` The closest line in the file is line ${c[0].line}: "${c[0].text.slice(0, 120)}".`;
+    return ' Closest lines in the file: ' + c.map(x => `line ${x.line}: "${x.text.slice(0, 120)}"`).join('; ') + '.';
+  }
+
+  /** Legacy single-hint implementation, kept for reference. */
+  static _closestHintLegacy(text, search) {
     const target = (search.split('\n').find(l => l.trim()) || '').trim();
     if (!target) return '';
     const lines = text.split('\n');
@@ -1616,13 +1801,16 @@ class PatchEngine {
    */
   static apply(content, patches) {
     const errors = [];
+    const details = [];
     const results = [];
+    const bom = content.charCodeAt(0) === 0xFEFF;
     let working = content;
 
     patches.forEach((p, idx) => {
       const label = `Block ${idx + 1}`;
       if (!p.search || !p.search.trim()) {
         errors.push(`${label}: the SEARCH text is empty — include the existing text (or a nearby anchor line) you want to change.`);
+        details.push({ index: idx, code: 'NOT_FOUND', message: 'empty search text', candidates: [] });
         return;
       }
 
@@ -1633,8 +1821,11 @@ class PatchEngine {
         spans = PatchEngine._fuzzySpans(working, p.search, 1); tier = 'whitespace-tolerant';
         if (!spans.length) { spans = PatchEngine._fuzzySpans(working, p.search, 2); tier = 'indent-tolerant'; }
       }
+      if (!spans.length) { spans = PatchEngine._unicodeSpans(working, p.search, p.word); tier = 'unicode-normalized'; }
+      if (!spans.length) { spans = PatchEngine._newlineSpans(working, p.search, p.word); tier = 'newline-tolerant'; }
 
       if (!spans.length) {
+        details.push({ index: idx, code: 'NOT_FOUND', candidates: PatchEngine._closestCandidates(working, p.search, 3) });
         errors.push(`${label}: SEARCH text not found in the file${p.word ? ' (as a whole word)' : ''}. It must be copied exactly from the file.${PatchEngine._closestHint(working, p.search)}`);
         return;
       }
@@ -1646,6 +1837,7 @@ class PatchEngine {
         case 'last':  chosen = [spans[spans.length - 1]]; break;
         case 'nth':
           if (!p.nth || p.nth < 1 || p.nth > spans.length) {
+            details.push({ index: idx, code: 'NOT_FOUND', count: spans.length, message: 'occurrence out of range', candidates: [] });
             errors.push(`${label}: SEARCH_NTH=${p.nth} is out of range — the text occurs ${spans.length} time(s).`);
             return;
           }
@@ -1653,6 +1845,7 @@ class PatchEngine {
           break;
         default:
           if (spans.length > 1) {
+            details.push({ index: idx, code: 'AMBIGUOUS', count: spans.length, candidates: [] });
             errors.push(`${label}: SEARCH text occurs ${spans.length} times, so it is ambiguous. Add surrounding lines to make it unique, or use SEARCH_ALL / SEARCH_FIRST / SEARCH_LAST / SEARCH_NTH=n.`);
             return;
           }
@@ -1667,13 +1860,15 @@ class PatchEngine {
       results.push({ index: idx, count: chosen.length, tier });
     });
 
-    if (errors.length) return { content, errors, results: [] };
+    if (errors.length) return { content, errors, details, results: [] };
 
     // Keep CRLF files consistently CRLF.
     if (content.includes('\r\n') && !/(^|[^\r])\n/.test(content)) {
       working = working.replace(/\r?\n/g, '\r\n');
     }
-    return { content: working, errors: [], results };
+    // Keep the BOM if the original had one.
+    if (bom && working.charCodeAt(0) !== 0xFEFF) working = '\uFEFF' + working;
+    return { content: working, errors: [], details: [], results };
   }
 
   /** Human-readable total of replacements made. */
@@ -1689,6 +1884,921 @@ class PatchEngine {
         (allowRewriteOp ? ', or give up on patching and replace the whole file with an edit operation containing its complete new content.' : '.')
     ].join('\n');
   }
+}
+
+// ==================== FILE-OP EXECUTOR (PDR §4) ====================
+
+/** Hard cap on model <-> tool round trips in one turn (PDR §4.1). */
+const MAX_TOOL_ITERATIONS = 8;
+
+/**
+ * Tool definitions sent with every request (PDR §4.2). JSON-schema "parameters"
+ * so providers with native tool calling can validate arguments before anything runs.
+ */
+const FILE_TOOL_SCHEMAS = [
+  { name: 'read_file', write: false, description: 'Read a file. Returns numbered lines; long files are truncated (use start_line/end_line to page). For .canvas and .base files, set summary=true to get a readable description; leave it off when you need the exact text to edit.',
+    parameters: { type: 'object', required: ['path'], properties: { path: { type: 'string' }, start_line: { type: 'integer' }, end_line: { type: 'integer' }, summary: { type: 'boolean' } } } },
+  { name: 'list_files', write: false, description: 'List files and folders. Omit path to list every allowed root.',
+    parameters: { type: 'object', required: [], properties: { path: { type: 'string' }, recursive: { type: 'boolean' } } } },
+  { name: 'search_files', write: false, description: 'Find the files that best match a goal.',
+    parameters: { type: 'object', required: ['query'], properties: { query: { type: 'string' }, goal: { type: 'string' } } } },
+  { name: 'create_file', write: true, description: 'Create a new file. Never overwrites. Parent folders are created. For .json/.canvas, content may be an object.',
+    parameters: { type: 'object', required: ['path', 'content'], properties: { path: { type: 'string' }, content: { type: ['string', 'object', 'array'] } } } },
+  { name: 'edit_file', write: true, description: 'Targeted change: replace old_text with new_text. Use "edits" for several changes to one file, applied in order.',
+    parameters: { type: 'object', required: ['path'], properties: {
+      path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' },
+      occurrence: { type: ['string', 'integer'], description: 'unique (default) | all | first | last | n (1-based)' },
+      whole_word: { type: 'boolean' },
+      edits: { type: 'array', items: { type: 'object', required: ['old_text', 'new_text'], properties: { old_text: { type: 'string' }, new_text: { type: 'string' }, occurrence: { type: ['string', 'integer'] }, whole_word: { type: 'boolean' } } } }
+    } } },
+  { name: 'write_file', write: true, description: 'Replace the full content of an EXISTING file. Always reviewed.',
+    parameters: { type: 'object', required: ['path', 'content'], properties: { path: { type: 'string' }, content: { type: 'string' } } } },
+  { name: 'copy_file', write: true, description: 'Copy a file. Never overwrites.',
+    parameters: { type: 'object', required: ['path', 'to'], properties: { path: { type: 'string' }, to: { type: 'string' } } } },
+  { name: 'move_file', write: true, description: 'Move or rename a file. Never overwrites.',
+    parameters: { type: 'object', required: ['path', 'to'], properties: { path: { type: 'string' }, to: { type: 'string' } } } }
+];
+
+/**
+ * The single code path that changes the vault for AI file operations. Native
+ * tool calls and the legacy @@FILE_OP@@ text adapter both end up in execute().
+ *
+ * Result contract: { status, path, code?, message, hints?, applied_hunks?, rejected_hunks?, warning? }
+ *   status: applied | rejected | no_change | needs_retry | failed
+ *
+ * Injected hooks (all optional except `review` for edit/write):
+ *   review({path, original, updated, op, patches}) -> Promise<{decision:'accept'|'reject'|'partial', content?, appliedHunks?, rejectedHunks?}>
+ *   permission(name, args, path)  -> 'allow' | 'deny'
+ *   beforeWrite({operations})     -> Promise (may throw to veto)
+ *   planMode()                    -> boolean (write tools blocked while true)
+ *   onNotify(msg)                 -> e.g. Undo toast
+ */
+class FileOpExecutor {
+  constructor(manager, opts = {}) {
+    this.manager = manager;
+    this.app = manager.app;
+    this.opts = opts;
+    this.undoStack = [];
+    this.maxUndoEntries = opts.maxUndoEntries || 20;
+    this.maxUndoBytes = opts.maxUndoBytes || 5 * 1024 * 1024;
+    this._queues = new Map(); // path -> Promise tail (writes are serialized per path)
+  }
+
+  // ---------- public API ----------
+
+  /** Executes one tool call and reports the outcome to opts.onResult (used for the support log). */
+  async execute(name, args) {
+    const r = await this._execute(name, args);
+    if (this.opts.onResult) { try { this.opts.onResult(name, args, r); } catch (_) { /* logging must never break an edit */ } }
+    return r;
+  }
+
+  /** Executes one tool call. Never throws: always resolves to the result contract. */
+  async _execute(name, args) {
+    const schema = FILE_TOOL_SCHEMAS.find(s => s.name === name);
+    if (!schema) return this._res('failed', args && args.path, 'UNKNOWN_TOOL', `Unknown tool "${name}".`);
+    const bad = FileOpExecutor.validate(schema, args);
+    if (bad) return this._res('failed', args && args.path, 'INVALID_ARGS', bad);
+
+    try {
+      if (schema.write) {
+        if (this.opts.planMode && this.opts.planMode()) {
+          return this._res('failed', args.path, 'PLAN_MODE', 'Plan mode is on: describe the change instead of making it.');
+        }
+      }
+      if (schema.write && ['create_file', 'edit_file', 'write_file'].includes(name)) {
+        const ext = String(args.path || '').split('.').pop().toLowerCase();
+        if (BINARY_READABLE.has(ext)) return this._res('failed', args.path, 'READ_ONLY_FORMAT', `.${ext} files can be read but not edited or created as text. Read it with read_file, and put your changes in a new note instead.`);
+      }
+      if (this.opts.permission) {
+        const verdict = await this.opts.permission(name, args, args.path);
+        if (verdict === 'deny') return this._res('failed', args.path, 'DENIED', 'The user\'s permission rules do not allow this operation.');
+      }
+      if (!schema.write) return await this[`_${name}`](args);
+      const key = String(args.path || '');
+      return await this._serialize(key, () => this[`_${name}`](args));
+    } catch (e) {
+      return this._res('failed', args && args.path, 'ERROR', String((e && e.message) || e));
+    }
+  }
+
+  /**
+   * Reverts the most recent applied operation. An edit is only undone while the file still has the
+   * content the AI wrote; if it was changed since, nothing is touched unless { force: true } is passed.
+   */
+  async undo(opts = {}) {
+    const u = this.undoStack.pop();
+    if (!u) return this._res('failed', null, 'NOTHING_TO_UNDO', 'Nothing to undo.');
+    const vault = this.app.vault;
+    try {
+      if (u.type === 'edit') {
+        const f = vault.getAbstractFileByPath(u.path);
+        if (!f) throw new Error(`"${u.path}" no longer exists.`);
+        await this._flushOpenEditors(f);
+        if (u.afterHash && !opts.force) {
+          const cur = await vault.read(f);
+          if (FileOpExecutor.hash(cur) !== u.afterHash) {
+            this.undoStack.push(u);   // keep it: the user can still force it
+            return this._res('failed', u.path, 'CHANGED_SINCE', `"${u.path}" was changed after the AI edit, so undoing would discard those changes. Nothing was undone.`);
+          }
+        }
+        await vault.modify(f, u.before);
+      } else if (u.type === 'create' || u.type === 'copy') {
+        const f = vault.getAbstractFileByPath(u.path);
+        if (f) await (vault.trash ? vault.trash(f, true) : vault.delete(f));
+      } else if (u.type === 'move') {
+        const f = vault.getAbstractFileByPath(u.to);
+        if (!f) throw new Error(`"${u.to}" no longer exists.`);
+        await vault.rename(f, u.path);
+      }
+      return this._res('applied', u.path, undefined, `Undid ${u.type} of "${u.path}".`);
+    } catch (e) {
+      return this._res('failed', u.path, 'ERROR', String((e && e.message) || e));
+    }
+  }
+
+  // ---------- helpers ----------
+
+  _res(status, path, code, message, extra) {
+    const r = { status, path: path || null, message: message || '' };
+    if (code) r.code = code;
+    return Object.assign(r, extra || {});
+  }
+
+  _serialize(key, fn) {
+    const prev = this._queues.get(key) || Promise.resolve();
+    const run = prev.catch(() => {}).then(fn);
+    this._queues.set(key, run);
+    run.finally(() => { if (this._queues.get(key) === run) this._queues.delete(key); }).catch(() => {});
+    return run;
+  }
+
+  /** Small JSON-schema subset check (required + primitive types). Returns an error string or null. */
+  static validate(schema, args) {
+    const p = schema.parameters;
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return 'Arguments must be an object.';
+    const typeOk = (v, t) => {
+      const ts = Array.isArray(t) ? t : [t];
+      return ts.some(x => x === 'array' ? Array.isArray(v) : x === 'object' ? (v && typeof v === 'object' && !Array.isArray(v)) : x === 'integer' ? Number.isInteger(v) : typeof v === x);
+    };
+    for (const k of p.required || []) if (args[k] === undefined || args[k] === null) return `Missing required argument "${k}".`;
+    for (const [k, def] of Object.entries(p.properties || {})) {
+      if (args[k] === undefined || args[k] === null) continue;
+      if (def.type && !typeOk(args[k], def.type)) return `Argument "${k}" has the wrong type (expected ${[].concat(def.type).join(' or ')}).`;
+    }
+    if (args.edits !== undefined) {
+      if (!args.edits.length) return 'Argument "edits" must not be empty.';
+      for (let i = 0; i < args.edits.length; i++) {
+        const e = args.edits[i];
+        if (!e || typeof e.old_text !== 'string' || typeof e.new_text !== 'string') return `edits[${i}] needs string old_text and new_text.`;
+      }
+    }
+    return null;
+  }
+
+  /** Cheap 32-bit FNV-1a content hash for conflict detection. */
+  static hash(s) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return (h >>> 0).toString(16) + ':' + s.length;
+  }
+
+  _pushUndo(entry) {
+    this.undoStack.push(entry);
+    const size = () => this.undoStack.reduce((n, u) => n + (u.before ? u.before.length : 0), 0);
+    while (this.undoStack.length > this.maxUndoEntries || (this.undoStack.length > 1 && size() > this.maxUndoBytes)) this.undoStack.shift();
+  }
+
+  /**
+   * Saves any open editor showing this file, so that text the user has typed but Obsidian has not
+   * yet written to disk is part of what we read (and is never replaced by a stale copy).
+   */
+  async _flushOpenEditors(file) {
+    try {
+      const ws = this.app.workspace;
+      if (!ws || typeof ws.getLeavesOfType !== 'function') return;
+      for (const leaf of ws.getLeavesOfType('markdown')) {
+        const v = leaf && leaf.view;
+        if (v && v.file && v.file.path === file.path && typeof v.save === 'function') await v.save();
+      }
+    } catch (_) { /* best effort: the hash check below still protects the file */ }
+  }
+
+  async _snapshot(rawPath) {
+    const path = this.manager.resolvePath(rawPath);
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!file) return { path, file: null };
+    await this._flushOpenEditors(file);
+    const content = await this.app.vault.read(file);
+    return { path, file, content, hash: FileOpExecutor.hash(content), mtime: file.stat && file.stat.mtime };
+  }
+
+  static occurrenceToPatch(oldText, newText, occurrence, wholeWord) {
+    const o = { mode: 'unique', nth: 0, word: !!wholeWord, search: oldText, replace: newText };
+    const v = typeof occurrence === 'number' ? occurrence : String(occurrence || 'unique').toLowerCase();
+    if (typeof v === 'number' || /^\d+$/.test(v)) { o.mode = 'nth'; o.nth = Number(v); }
+    else if (v === 'all') o.mode = 'all';
+    else if (v === 'first') o.mode = 'first';
+    else if (v === 'last') o.mode = 'last';
+    return o;
+  }
+
+  /** A path whose base name is over-long is shortened (extension kept) so the vault accepts it. */
+  static shortenPath(path, max = 120) {
+    const i = path.lastIndexOf('/');
+    const dir = i >= 0 ? path.slice(0, i + 1) : '';
+    const base = path.slice(i + 1);
+    if (base.length <= max) return path;
+    const dot = base.lastIndexOf('.');
+    const ext = dot > 0 && base.length - dot <= 10 ? base.slice(dot) : '';
+    return dir + base.slice(0, max - ext.length).trimEnd() + ext;
+  }
+
+  // ---------- read-only tools ----------
+
+  /** PDF, EPUB, Word, PowerPoint and Excel files: returned as plain text (read-only; they cannot be edited). */
+  async _read_binary(a, ext) {
+    const path = this.manager.resolvePath(a.path);
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!file) return this._res('failed', path, 'NOT_FOUND', `"${path}" was not found.`);
+    if (typeof this.app.vault.readBinary !== 'function') return this._res('failed', path, 'UNREADABLE', 'This device cannot read binary files.');
+    try {
+      const buf = await this.app.vault.readBinary(file);
+      const text = await extractBinaryText(ext, buf, { loadPdf: typeof loadPdfJs === 'function' ? loadPdfJs : null });
+      return this._res('applied', path, undefined, text, { binary: true });
+    } catch (e) {
+      return this._res('failed', path, 'UNREADABLE', String((e && e.message) || e));
+    }
+  }
+
+  async _read_file(a) {
+    const ext0 = String(a.path).split('.').pop().toLowerCase();
+    if (BINARY_READABLE.has(ext0)) return this._read_binary(a, ext0);
+    const s = await this._snapshot(a.path);
+    if (!s.file) return this._res('failed', s.path, 'NOT_FOUND', `"${s.path}" was not found.`);
+    if (a.summary) {
+      const ext = String(s.path).split('.').pop().toLowerCase();
+      const parse = typeof parseYaml === 'function' ? parseYaml : null;
+      const text = (ext === 'canvas' || ext === 'base') && (ext === 'canvas' || parse) ? readableFileText(ext, s.content, parse) : null;
+      if (text) return this._res('applied', s.path, undefined, text, { summary: true });
+    }
+    const lines = s.content.split(/\r?\n/);
+    const from = Math.max(1, a.start_line || 1);
+    const to = Math.min(lines.length, a.end_line || lines.length);
+    const MAX = 20000;
+    let out = '', n = from;
+    for (; n <= to; n++) {
+      const row = `${n}\t${lines[n - 1]}\n`;
+      if (out.length + row.length > MAX) break;
+      out += row;
+    }
+    const truncated = n <= to;
+    return this._res('applied', s.path, undefined, out + (truncated ? `\n[truncated at line ${n - 1} of ${lines.length}; call again with start_line=${n}]` : ''), { total_lines: lines.length });
+  }
+
+  async _list_files(a) {
+    const entries = await this.manager.list(a.path || '', !!a.recursive);
+    return this._res('applied', a.path || '', undefined, entries.map(e => `${e.type === 'folder' ? '[dir] ' : ''}${e.path}`).join('\n') || '(empty)');
+  }
+
+  async _search_files(a) {
+    const r = await this.manager.search(a.query, a.goal || a.query);
+    return this._res('applied', '', undefined, typeof r === 'string' ? r : JSON.stringify(r));
+  }
+
+  // ---------- write tools ----------
+
+  async _create_file(a) {
+    let content = a.content;
+    const lower = String(a.path).toLowerCase();
+    if (typeof content === 'object') {
+      if (!(lower.endsWith('.json') || lower.endsWith('.canvas'))) return this._res('failed', a.path, 'INVALID_ARGS', 'Object content is only accepted for .json and .canvas files.');
+      content = JSON.stringify(content, null, 2);
+    }
+    const target = FileOpExecutor.shortenPath(a.path);
+    const resolved = this.manager.resolvePath(target);
+    if (this.app.vault.getAbstractFileByPath(resolved)) return this._res('failed', resolved, 'EXISTS', `"${resolved}" already exists. Use edit_file or write_file.`);
+    if (this.opts.beforeWrite) await this.opts.beforeWrite({ operations: [{ operation: 'create', path: resolved }] });
+    // Optional preview (setting). Safety checks above run first; nothing exists in the vault until the user accepts.
+    if (this.opts.previewNew && this.opts.review && this.opts.previewNew(resolved)) {
+      const v = await this.opts.review({ path: resolved, original: '', updated: content, op: 'create' });
+      if (!v || v.decision === 'reject') return this._res('rejected', resolved, undefined, 'The user declined to create this file. Do not retry the same file; ask what they want instead.');
+      if (v.decision === 'partial' && typeof v.content === 'string') content = v.content;
+    }
+    // Create immediately with the final content: never pre-create an empty file (PDR D6).
+    const path = await this.manager.create(target, content);
+    this._pushUndo({ type: 'create', path });
+    if (this.opts.onNotify) this.opts.onNotify(`Created ${path}`);
+    return this._res('applied', path, undefined, `Created "${path}".`, path !== a.path ? { requested_path: a.path } : undefined);
+  }
+
+  async _edit_file(a) {
+    const edits = a.edits || [{ old_text: a.old_text, new_text: a.new_text, occurrence: a.occurrence, whole_word: a.whole_word }];
+    if (edits.some(e => typeof e.old_text !== 'string' || typeof e.new_text !== 'string')) {
+      return this._res('failed', a.path, 'INVALID_ARGS', 'edit_file needs old_text and new_text (or an edits array).');
+    }
+    const patches = edits.map(e => FileOpExecutor.occurrenceToPatch(e.old_text, e.new_text, e.occurrence !== undefined ? e.occurrence : a.occurrence, e.whole_word !== undefined ? e.whole_word : a.whole_word));
+    const s = await this._snapshot(a.path);
+    if (!s.file) return this._res('failed', s.path, 'NOT_FOUND', `"${s.path}" was not found. Use create_file for new files.`);
+
+    const applied = PatchEngine.apply(s.content, patches);
+    if (applied.errors.length) return this._retry(s.path, applied);
+    if (applied.content === s.content) return this._res('no_change', s.path, undefined, 'The replacement produced identical content; nothing changed.');
+    return this._reviewAndWrite({ s, updated: applied.content, op: 'edit', patches });
+  }
+
+  async _write_file(a) {
+    const s = await this._snapshot(a.path);
+    if (!s.file) return this._res('failed', s.path, 'NOT_FOUND', `"${s.path}" does not exist. write_file only replaces existing files; use create_file.`);
+    if (a.content === s.content) return this._res('no_change', s.path, undefined, 'The new content is identical to the file; nothing changed.');
+    const extra = {};
+    if (s.content.length > 200 && a.content.length < s.content.length / 2) {
+      extra.warning = `This rewrite removes more than half of the file (${s.content.length} → ${a.content.length} characters).`;
+    }
+    return this._reviewAndWrite({ s, updated: a.content, op: 'write', patches: null, extra });
+  }
+
+  async _copy_file(a) {
+    const to = this.manager.resolvePath(a.to);
+    if (this.opts.beforeWrite) await this.opts.beforeWrite({ operations: [{ operation: 'copy', path: to }] });
+    const path = await this.manager.copy(a.path, a.to);
+    this._pushUndo({ type: 'copy', path });
+    return this._res('applied', path, undefined, `Copied "${a.path}" to "${path}".`);
+  }
+
+  async _move_file(a) {
+    const from = this.manager.resolvePath(a.path);
+    if (this.opts.beforeWrite) await this.opts.beforeWrite({ operations: [{ operation: 'move', path: a.to }] });
+    const to = await this.manager.move(a.path, a.to);
+    this._pushUndo({ type: 'move', path: from, to });
+    return this._res('applied', to, undefined, `Moved "${from}" to "${to}".`);
+  }
+
+  // ---------- review + write transaction (PDR §4.7) ----------
+
+  _retry(path, applied) {
+    const d = applied.details && applied.details[0];
+    const code = d ? d.code : 'NOT_FOUND';
+    const hints = d && d.candidates ? d.candidates.map(c => `line ${c.line}: ${c.text}`) : [];
+    return this._res('needs_retry', path, code, PatchEngine.buildFeedback(path, applied.errors, { allowRewriteOp: true }),
+      Object.assign({ hints }, d && d.count !== undefined ? { count: d.count } : {}));
+  }
+
+  async _reviewAndWrite({ s, updated, op, patches, extra }) {
+    if (this.opts.beforeWrite) await this.opts.beforeWrite({ operations: [{ operation: 'edit', path: s.path }] });
+    if (!this.opts.review) return this._res('failed', s.path, 'NO_REVIEWER', 'No review UI is available, so the change was not applied.');
+
+    const verdict = await this.opts.review({ path: s.path, original: s.content, updated, op, patches, warning: extra && extra.warning });
+    if (!verdict || verdict.decision === 'reject') {
+      return this._res('rejected', s.path, undefined, 'The user declined this change. Do not retry the same change; ask what they want instead.', { rejected_hunks: verdict && verdict.rejectedHunks });
+    }
+    let finalContent = verdict.decision === 'partial' && typeof verdict.content === 'string' ? verdict.content : updated;
+
+    // Write conflict check: re-read; if the file moved on during review, re-apply the stored patch.
+    const fresh = await this._snapshot(s.path);
+    if (!fresh.file) return this._res('failed', s.path, 'NOT_FOUND', `"${s.path}" was deleted during review.`);
+    if (fresh.hash !== s.hash) {
+      if (verdict.decision === 'partial' || !patches) {
+        return this._res('needs_retry', s.path, 'STALE', 'The file changed while the change was being reviewed. Read it again and redo the edit.');
+      }
+      const again = PatchEngine.apply(fresh.content, patches);
+      if (again.errors.length) return this._res('needs_retry', s.path, 'STALE', 'The file changed while the change was being reviewed and the edit no longer matches. Read it again and redo the edit.', { hints: (again.details[0] && again.details[0].candidates || []).map(c => `line ${c.line}: ${c.text}`) });
+      finalContent = again.content;
+    }
+    if (finalContent === fresh.content) return this._res('no_change', s.path, undefined, 'Nothing was applied.', { applied_hunks: 0, rejected_hunks: verdict.rejectedHunks });
+
+    // Final check and write in one step (vault.process is atomic) so typing that lands between our
+    // last read and the write is never overwritten.
+    let moved = false;
+    if (typeof this.app.vault.process === 'function') {
+      await this.app.vault.process(fresh.file, (cur) => {
+        if (FileOpExecutor.hash(cur) !== fresh.hash) { moved = true; return cur; }
+        return finalContent;
+      });
+    } else {
+      await this.app.vault.modify(fresh.file, finalContent);
+    }
+    if (moved) return this._res('needs_retry', s.path, 'STALE', 'The file changed at the moment the edit was being applied. Read it again and redo the edit.');
+    this._pushUndo({ type: 'edit', path: s.path, before: fresh.content, afterHash: FileOpExecutor.hash(finalContent) });
+    const n = verdict.appliedHunks !== undefined ? verdict.appliedHunks : (patches ? patches.length : 1);
+    return this._res('applied', s.path, undefined, `Applied ${n} change(s) to "${s.path}".`,
+      Object.assign({ applied_hunks: n, rejected_hunks: verdict.rejectedHunks || 0 }, extra && extra.warning ? { warning: extra.warning } : {}));
+  }
+
+  // ---------- legacy text adapter (PDR §4.5) ----------
+
+  /**
+   * Maps one parsed @@FILE_OP:<op> attrs body@@ block onto the same tool calls the
+   * native path uses, so results and safety checks are identical in both modes.
+   */
+  static fromTextOp(op, attrs, body) {
+    attrs = attrs || {};
+    switch (op) {
+      case 'create': return { name: 'create_file', args: { path: attrs.path, content: body || '' } };
+      case 'edit':   return { name: 'write_file',  args: { path: attrs.path, content: body || '' } };
+      case 'copy':   return { name: 'copy_file',   args: { path: attrs.path, to: attrs.to } };
+      case 'move':
+      case 'rename': return { name: 'move_file',   args: { path: attrs.path, to: attrs.to } };
+      case 'list':   return { name: 'list_files',  args: { path: attrs.path, recursive: attrs.recursive === 'true' } };
+      case 'read':   return { name: 'read_file',   args: { path: attrs.path } };
+      case 'search': return { name: 'search_files', args: { query: attrs.query, goal: attrs.goal } };
+      case 'patch': {
+        const parsed = (attrs.search !== undefined && !/@@PATCH|SEARCH|<patch/i.test(body || ''))
+          ? PatchEngine.fromLegacyAttrs(attrs) : PatchEngine.parse(body);
+        const edits = parsed.map(p => ({ old_text: p.search, new_text: p.replace, occurrence: p.mode === 'nth' ? p.nth : (p.mode === 'unique' ? 'unique' : p.mode), whole_word: !!p.word }));
+        return { name: 'edit_file', args: { path: attrs.path, edits: edits.length ? edits : undefined } };
+      }
+      default: return { name: op, args: attrs };
+    }
+  }
+}
+
+/** Provider-safe copy of a tool schema: a union type such as ["string","object"] becomes one type. */
+function Plugin_providerSchema(node) {
+  if (Array.isArray(node)) return node.map(Plugin_providerSchema);
+  if (!node || typeof node !== 'object') return node;
+  const out = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'type' && Array.isArray(v)) out.type = v.includes('string') ? 'string' : v[0];
+    else out[k] = (v && typeof v === 'object') ? Plugin_providerSchema(v) : v;
+  }
+  return out;
+}
+
+// ==================== CANVAS AND BASE READERS (PDR 6.2) ====================
+
+/**
+ * Turns the JSON of a .canvas file into text a model can follow: numbered nodes (text, file, link, group,
+ * with the nodes each group contains) and the connections between them. Returns null if it is not a canvas.
+ */
+function canvasToText(raw, maxChars = 20000) {
+  let data;
+  try { data = JSON.parse(raw); } catch (_) { return null; }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const nodes = Array.isArray(data.nodes) ? data.nodes.filter(n => n && typeof n === 'object') : [];
+  const edges = Array.isArray(data.edges) ? data.edges.filter(e => e && typeof e === 'object') : [];
+  const num = new Map();
+  nodes.forEach((n, i) => { if (n.id !== undefined) num.set(n.id, i + 1); });
+  const inside = (g, n) => {
+    if ([g.x, g.y, g.width, g.height, n.x, n.y, n.width, n.height].some(v => typeof v !== 'number')) return false;
+    const cx = n.x + n.width / 2, cy = n.y + n.height / 2;
+    return cx >= g.x && cx <= g.x + g.width && cy >= g.y && cy <= g.y + g.height;
+  };
+  const clip = (t, n) => { t = String(t == null ? '' : t); return t.length > n ? t.slice(0, n) + ' […]' : t; };
+  const lines = [`Canvas with ${nodes.length} node${nodes.length === 1 ? '' : 's'} and ${edges.length} connection${edges.length === 1 ? '' : 's'}.`];
+  let used = lines[0].length;
+  let shown = 0;
+  if (nodes.length) {
+    lines.push('', 'Nodes:');
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      let line;
+      if (n.type === 'text') line = `${i + 1}. Text: ${clip(n.text, 2000).replace(/\n/g, '\n   ')}`;
+      else if (n.type === 'file') line = `${i + 1}. File: ${clip(n.file, 300)}${n.subpath ? clip(n.subpath, 100) : ''}`;
+      else if (n.type === 'link') line = `${i + 1}. Link: ${clip(n.url, 300)}`;
+      else if (n.type === 'group') {
+        const members = nodes.map((m, j) => (m !== n && inside(n, m) ? j + 1 : 0)).filter(Boolean);
+        line = `${i + 1}. Group${n.label ? ` "${clip(n.label, 100)}"` : ''}${members.length ? ` containing ${members.join(', ')}` : ' (empty)'}`;
+      } else line = `${i + 1}. ${clip(n.type || 'Node', 30)}`;
+      if (used + line.length > maxChars) { lines.push(`[… ${nodes.length - shown} more nodes not shown]`); break; }
+      lines.push(line); used += line.length; shown++;
+    }
+  }
+  if (edges.length) {
+    lines.push('', 'Connections:');
+    let eshown = 0;
+    for (const e of edges) {
+      const a = num.get(e.fromNode), b = num.get(e.toNode);
+      const toArrow = e.toEnd !== 'none', fromArrow = e.fromEnd === 'arrow';
+      const link = toArrow && fromArrow ? '↔' : toArrow ? '→' : fromArrow ? '←' : '—';
+      const line = `${a || '?'} ${link} ${b || '?'}${e.label ? ` "${clip(e.label, 100)}"` : ''}`;
+      if (used + line.length > maxChars) { lines.push(`[… ${edges.length - eshown} more connections not shown]`); break; }
+      lines.push(line); used += line.length; eshown++;
+    }
+  }
+  return lines.join('\n');
+}
+
+/** Describes a Bases filter (a string, or and/or/not groups of them) in one line. */
+function describeBaseFilter(f, depth = 0) {
+  if (f === null || f === undefined) return '';
+  if (typeof f === 'string') return f;
+  if (depth > 5 || typeof f !== 'object') return String(f);
+  for (const [key, word] of [['and', 'all of'], ['or', 'any of'], ['not', 'none of']]) {
+    if (Array.isArray(f[key])) return `${word} (${f[key].map(x => describeBaseFilter(x, depth + 1)).filter(Boolean).join('; ')})`;
+  }
+  return JSON.stringify(f);
+}
+
+/**
+ * Summarizes a .base file (YAML): the filters, formulas, property names and each view with its columns and
+ * sort. `parse` is the YAML parser (Obsidian's parseYaml). Returns null if it cannot be read.
+ */
+function baseToText(raw, parse, maxChars = 20000) {
+  let d;
+  try { d = parse(raw); } catch (_) { return null; }
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return null;
+  const out = ['Base (a database view of notes).'];
+  const g = describeBaseFilter(d.filters);
+  if (g) out.push(`Filters for every view: ${g}`);
+  if (d.formulas && typeof d.formulas === 'object') {
+    const f = Object.entries(d.formulas);
+    if (f.length) { out.push('', 'Formulas:'); f.forEach(([k, v]) => out.push(`- ${k} = ${v}`)); }
+  }
+  if (d.properties && typeof d.properties === 'object') {
+    const p = Object.entries(d.properties).filter(([, v]) => v && v.displayName);
+    if (p.length) { out.push('', 'Property names:'); p.forEach(([k, v]) => out.push(`- ${k}: shown as "${v.displayName}"`)); }
+  }
+  const views = Array.isArray(d.views) ? d.views : [];
+  if (views.length) {
+    out.push('', 'Views:');
+    for (const v of views) {
+      if (!v || typeof v !== 'object') continue;
+      out.push(`- ${v.type || 'view'}${v.name ? ` "${v.name}"` : ''}`);
+      const vf = describeBaseFilter(v.filters);
+      if (vf) out.push(`    filters: ${vf}`);
+      if (Array.isArray(v.order) && v.order.length) out.push(`    columns: ${v.order.join(', ')}`);
+      if (Array.isArray(v.sort) && v.sort.length) out.push(`    sorted by: ${v.sort.map(x => (x && typeof x === 'object' ? `${x.property || x.column || '?'} ${x.direction || ''}`.trim() : String(x))).join(', ')}`);
+      if (v.groupBy) out.push(`    grouped by: ${typeof v.groupBy === 'object' ? (v.groupBy.property || JSON.stringify(v.groupBy)) : v.groupBy}`);
+      if (v.limit) out.push(`    limit: ${v.limit}`);
+    }
+  }
+  const text = out.join('\n');
+  return text.length > maxChars ? text.slice(0, maxChars) + '\n[… cut]' : text;
+}
+
+/** Readable text for a vault file: canvases and bases are summarized, anything else is returned unchanged. */
+function readableFileText(extension, raw, parse) {
+  if (extension === 'canvas') return canvasToText(raw);
+  if (extension === 'base') return baseToText(raw, parse);
+  return null;
+}
+
+// ==================== PDF, EPUB AND OFFICE READERS (PDR 6.2) ====================
+
+const BINARY_READABLE = new Set(['pdf', 'epub', 'docx', 'pptx', 'xlsx']);
+const BINARY_MAX_BYTES = 30 * 1024 * 1024;        // bigger files are not opened
+const ZIP_ENTRY_MAX_BYTES = 25 * 1024 * 1024;     // one unzipped part may not be bigger (zip-bomb guard)
+const BINARY_TEXT_MAX_CHARS = 120000;
+const PDF_MAX_PAGES = 300;
+
+function xmlDecode(s) {
+  return String(s).replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (m, e) => {
+    if (e === 'amp') return '&'; if (e === 'lt') return '<'; if (e === 'gt') return '>'; if (e === 'quot') return '"'; if (e === 'apos') return "'";
+    const code = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    try { return String.fromCodePoint(code); } catch (_) { return m; }
+  });
+}
+
+/** A small ZIP reader: stored and deflated entries, no encryption, no zip64. */
+class ZipReader {
+  constructor(buffer) {
+    this.bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    this.view = new DataView(this.bytes.buffer, this.bytes.byteOffset, this.bytes.byteLength);
+    this.entries = new Map();
+    this._parse();
+  }
+  _parse() {
+    const b = this.bytes, v = this.view;
+    if (b.length < 22) throw new Error('This is not a valid zip-based file.');
+    let eocd = -1;
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) { if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; } }
+    if (eocd < 0) throw new Error('This is not a valid zip-based file.');
+    const total = v.getUint16(eocd + 10, true);
+    let p = v.getUint32(eocd + 16, true);
+    if (total === 0xFFFF || p === 0xFFFFFFFF) throw new Error('Very large zip files (zip64) are not supported.');
+    const td = new TextDecoder('utf-8');
+    for (let n = 0; n < total; n++) {
+      if (p + 46 > b.length || v.getUint32(p, true) !== 0x02014b50) throw new Error('The zip directory is damaged.');
+      const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true);
+      const comp = v.getUint32(p + 20, true), size = v.getUint32(p + 24, true);
+      const nameLen = v.getUint16(p + 28, true), extraLen = v.getUint16(p + 30, true), commentLen = v.getUint16(p + 32, true);
+      const local = v.getUint32(p + 42, true);
+      const name = td.decode(b.subarray(p + 46, p + 46 + nameLen));
+      this.entries.set(name, { name, flags, method, comp, size, local });
+      p += 46 + nameLen + extraLen + commentLen;
+    }
+  }
+  has(name) { return this.entries.has(name); }
+  names() { return [...this.entries.keys()]; }
+  async bytesOf(name) {
+    const e = this.entries.get(name);
+    if (!e) throw new Error(`"${name}" is not in the file.`);
+    if (e.flags & 1) throw new Error('This file is password protected.');
+    if (e.size > ZIP_ENTRY_MAX_BYTES) throw new Error(`"${name}" is too large to read.`);
+    const v = this.view;
+    if (v.getUint32(e.local, true) !== 0x04034b50) throw new Error('The zip file is damaged.');
+    const start = e.local + 30 + v.getUint16(e.local + 26, true) + v.getUint16(e.local + 28, true);
+    const data = this.bytes.subarray(start, start + e.comp);
+    if (e.method === 0) return data;
+    if (e.method !== 8) throw new Error('This zip file uses a compression method that is not supported.');
+    if (typeof DecompressionStream === 'undefined') throw new Error('This device cannot unzip files.');
+    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  async text(name) { return new TextDecoder('utf-8').decode(await this.bytesOf(name)); }
+}
+
+function capText(text, max = BINARY_TEXT_MAX_CHARS) {
+  text = String(text).replace(/\n{3,}/g, '\n\n').trim();
+  return text.length > max ? text.slice(0, max) + `\n[… cut: ${text.length - max} more characters]` : text;
+}
+
+/** Word: paragraphs, tabs, line breaks and table cells/rows. */
+function docxXmlToText(xml) {
+  const out = String(xml)
+    .replace(/<w:tab\b[^>]*\/>/g, '\t').replace(/<w:(?:br|cr)\b[^>]*\/>/g, '\n')
+    .replace(/<\/w:tc>/g, '\t').replace(/<\/w:tr>/g, '\n').replace(/<\/w:p>/g, '\n')
+    .replace(/<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g, (m, t) => '\u0001' + t + '\u0002')
+    .replace(/<[^>]+>/g, '');
+  return xmlDecode(out.replace(/[\u0001\u0002]/g, '')).replace(/[ \t]+\n/g, '\n');
+}
+
+/** PowerPoint: the text of one slide (or notes page), paragraph by paragraph. */
+function pptxXmlToText(xml) {
+  const out = String(xml).replace(/<\/a:p>/g, '\n').replace(/<a:br\b[^>]*\/>/g, '\n').replace(/<a:t\b[^>]*>([\s\S]*?)<\/a:t>/g, (m, t) => '\u0001' + t + '\u0002').replace(/<[^>]+>/g, '');
+  return xmlDecode(out.replace(/[\u0001\u0002]/g, '')).replace(/\n{2,}/g, '\n').trim();
+}
+
+/** Excel: column letters to a zero-based index (A=0, AA=26). */
+function colIndex(ref) {
+  let n = 0;
+  for (const ch of String(ref).replace(/[^A-Z]/gi, '').toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return Math.max(0, n - 1);
+}
+
+function sharedStringsOf(xml) {
+  const out = [];
+  for (const si of String(xml).matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/g)) {
+    out.push(xmlDecode([...si[1].matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(m => m[1]).join('')));
+  }
+  return out;
+}
+
+/** One worksheet as tab-separated rows (first 2,000 rows, 60 columns). */
+function sheetXmlToTsv(xml, shared) {
+  const rows = [];
+  let count = 0;
+  for (const r of String(xml).matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+    if (++count > 2000) { rows.push('[… more rows not shown]'); break; }
+    const cells = [];
+    for (const c of r[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const attrs = c[1], inner = c[2] || '';
+      const ref = (attrs.match(/\br="([A-Z]+)\d+"/) || [])[1];
+      if (!ref) continue;
+      const type = (attrs.match(/\bt="(\w+)"/) || [])[1];
+      let val = '';
+      if (type === 'inlineStr') val = xmlDecode([...inner.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(m => m[1]).join(''));
+      else {
+        const v = (inner.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        if (v !== undefined) val = type === 's' ? (shared[Number(v)] ?? '') : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : xmlDecode(v);
+      }
+      const ci = Math.min(colIndex(ref), 59);
+      while (cells.length < ci) cells.push('');
+      cells[ci] = String(val).replace(/[\t\r\n]+/g, ' ');
+    }
+    if (cells.some(x => x !== '')) rows.push(cells.join('\t').replace(/\t+$/, ''));
+  }
+  return rows.join('\n');
+}
+
+async function readDocx(zip) {
+  if (!zip.has('word/document.xml')) throw new Error('This does not look like a Word document.');
+  return docxXmlToText(await zip.text('word/document.xml'));
+}
+
+async function readPptx(zip) {
+  const slides = zip.names().filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/(\d+)\.xml$/)[1]) - parseInt(b.match(/(\d+)\.xml$/)[1]));
+  if (!slides.length) throw new Error('This does not look like a PowerPoint file.');
+  const out = [];
+  for (const name of slides) {
+    const n = name.match(/(\d+)\.xml$/)[1];
+    let text = pptxXmlToText(await zip.text(name));
+    const notes = `ppt/notesSlides/notesSlide${n}.xml`;
+    if (zip.has(notes)) { const nt = pptxXmlToText(await zip.text(notes)); if (nt) text += `\nNotes: ${nt}`; }
+    out.push(`Slide ${n}:\n${text}`);
+  }
+  return out.join('\n\n');
+}
+
+async function readXlsx(zip) {
+  if (!zip.has('xl/workbook.xml')) throw new Error('This does not look like an Excel file.');
+  const shared = zip.has('xl/sharedStrings.xml') ? sharedStringsOf(await zip.text('xl/sharedStrings.xml')) : [];
+  const wb = await zip.text('xl/workbook.xml');
+  const rels = zip.has('xl/_rels/workbook.xml.rels') ? await zip.text('xl/_rels/workbook.xml.rels') : '';
+  const target = {};
+  for (const m of rels.matchAll(/<Relationship\b([^>]*)\/?>/g)) {
+    const id = (m[1].match(/\bId="([^"]+)"/) || [])[1], t = (m[1].match(/\bTarget="([^"]+)"/) || [])[1];
+    if (id && t) target[id] = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, '');
+  }
+  const out = [];
+  let idx = 0;
+  for (const m of wb.matchAll(/<sheet\b([^>]*)\/?>/g)) {
+    idx++;
+    const name = xmlDecode((m[1].match(/\bname="([^"]*)"/) || [])[1] || `Sheet${idx}`);
+    const rid = (m[1].match(/\br:id="([^"]+)"/) || [])[1];
+    const path = (rid && target[rid]) || `xl/worksheets/sheet${idx}.xml`;
+    if (!zip.has(path)) continue;
+    out.push(`Sheet: ${name}\n${sheetXmlToTsv(await zip.text(path), shared)}`);
+  }
+  return out.join('\n\n');
+}
+
+/** EPUB: the book title, then the chapters in reading order, as plain text. */
+async function readEpub(zip) {
+  if (!zip.has('META-INF/container.xml')) throw new Error('This does not look like an EPUB book.');
+  const container = await zip.text('META-INF/container.xml');
+  const opfPath = (container.match(/full-path="([^"]+)"/) || [])[1];
+  if (!opfPath || !zip.has(opfPath)) throw new Error('The EPUB has no package file.');
+  const opf = await zip.text(opfPath);
+  const base = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+  const title = xmlDecode(((opf.match(/<dc:title[^>]*>([\s\S]*?)<\/dc:title>/) || [])[1] || '').trim());
+  const manifest = {};
+  for (const m of opf.matchAll(/<item\b([^>]*)\/?>/g)) {
+    const id = (m[1].match(/\bid="([^"]+)"/) || [])[1], href = (m[1].match(/\bhref="([^"]+)"/) || [])[1];
+    if (id && href) manifest[id] = decodeURIComponent(href);
+  }
+  const chapters = [];
+  for (const m of opf.matchAll(/<itemref\b[^>]*\bidref="([^"]+)"/g)) {
+    const href = manifest[m[1]];
+    if (!href) continue;
+    const path = (base + href).replace(/[^\/]+\/\.\.\//g, '');
+    if (!zip.has(path)) continue;
+    const html = await zip.text(path);
+    const body = (html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i) || [null, html])[1];
+    const text = xmlDecode(body
+      .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '')
+      .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (mm, l, t) => '\n\n' + '#'.repeat(Number(l)) + ' ' + t.replace(/<[^>]+>/g, '') + '\n')
+      .replace(/<\/(p|div|li|tr|blockquote)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')).replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').trim();
+    if (text) chapters.push(text);
+  }
+  return (title ? `# ${title}\n\n` : '') + chapters.join('\n\n');
+}
+
+/** PDF through Obsidian's bundled PDF loader (passed in as `loadPdf`), page by page. */
+async function readPdf(buffer, loadPdf) {
+  if (typeof loadPdf !== 'function') throw new Error('PDF reading is not available here.');
+  const pdfjs = await loadPdf();
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(buffer) }).promise;
+  const pages = Math.min(doc.numPages, PDF_MAX_PAGES);
+  const out = [];
+  let any = false;
+  for (let i = 1; i <= pages; i++) {
+    const page = await doc.getPage(i);
+    const tc = await page.getTextContent();
+    const text = tc.items.map(it => (it.str || '') + (it.hasEOL ? '\n' : ' ')).join('').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').trim();
+    if (text) any = true;
+    out.push(`Page ${i}:\n${text}`);
+    if (out.join('\n').length > BINARY_TEXT_MAX_CHARS * 1.2) break;
+  }
+  if (!any) throw new Error('This PDF has no selectable text (it may be a scan).');
+  const note = doc.numPages > pages ? `\n[… only the first ${pages} of ${doc.numPages} pages were read]` : '';
+  return out.join('\n\n') + note;
+}
+
+/**
+ * Plain text of a PDF, EPUB, Word, PowerPoint or Excel file. Throws an Error with a plain message when the
+ * file cannot be read (too big, protected, damaged, scanned).
+ * @param {string} ext lower-case extension  @param {ArrayBuffer|Uint8Array} buffer  @param {{loadPdf?:Function}} deps
+ */
+async function extractBinaryText(ext, buffer, deps = {}) {
+  ext = String(ext || '').toLowerCase();
+  if (!BINARY_READABLE.has(ext)) throw new Error(`.${ext} files cannot be read.`);
+  const size = buffer.byteLength !== undefined ? buffer.byteLength : buffer.length;
+  if (size > BINARY_MAX_BYTES) throw new Error('This file is larger than 30 MB.');
+  if (ext === 'pdf') return capText(await readPdf(buffer, deps.loadPdf));
+  const zip = new ZipReader(buffer);
+  const text = ext === 'docx' ? await readDocx(zip) : ext === 'pptx' ? await readPptx(zip) : ext === 'xlsx' ? await readXlsx(zip) : await readEpub(zip);
+  if (!String(text).trim()) throw new Error('No text was found in this file.');
+  return capText(text);
+}
+
+// ==================== YOUTUBE TRANSCRIPTS (PDR 6.2) ====================
+
+const YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+
+/** The 11-character video id from a watch, short, embed, shorts or live link (or the bare id). Null if none. */
+function youtubeVideoId(input) {
+  const raw = String(input || '').trim();
+  if (/^[\w-]{11}$/.test(raw)) return raw;
+  let u;
+  try { u = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw); } catch (_) { return null; }
+  const host = u.hostname.replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (host === 'youtu.be') id = u.pathname.split('/')[1];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    if (u.pathname === '/watch') id = u.searchParams.get('v');
+    else { const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/); if (m) id = m[1]; }
+  }
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+
+/** Reads one JSON object starting at the first "{" after `from`, honouring strings and escapes. */
+function extractJsonObject(text, from) {
+  const start = text.indexOf('{', from);
+  if (start < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) { try { return JSON.parse(text.slice(start, i + 1)); } catch (_) { return null; } }
+  }
+  return null;
+}
+
+/** Title, channel, length and caption tracks from a watch page's HTML. */
+function parsePlayerResponse(html) {
+  const marker = html.indexOf('ytInitialPlayerResponse');
+  const player = marker >= 0 ? extractJsonObject(html, html.indexOf('=', marker)) : null;
+  if (!player) return null;
+  const vd = player.videoDetails || {};
+  const status = player.playabilityStatus || {};
+  const tracks = ((player.captions || {}).playerCaptionsTracklistRenderer || {}).captionTracks || [];
+  return { title: vd.title || '', author: vd.author || '', seconds: Number(vd.lengthSeconds) || 0, status: status.status || 'OK', reason: status.reason || '', tracks };
+}
+
+/** Prefers the requested language, then English, then a human-made track over an automatic one. */
+function chooseCaptionTrack(tracks, lang = 'en') {
+  const norm = (t) => String(t.languageCode || '').toLowerCase();
+  const want = String(lang || 'en').toLowerCase();
+  const score = (t) => (norm(t) === want ? 4 : norm(t).split('-')[0] === want.split('-')[0] ? 3 : norm(t).startsWith('en') ? 2 : 0) + (t.kind === 'asr' ? 0 : 1);
+  return [...tracks].sort((a, b) => score(b) - score(a))[0] || null;
+}
+
+function parseJson3Transcript(body) {
+  let data;
+  try { data = JSON.parse(body); } catch (_) { return []; }
+  const out = [];
+  for (const ev of (data && data.events) || []) {
+    if (!ev.segs) continue;
+    const text = ev.segs.map(s => s.utf8 || '').join('').replace(/\s+/g, ' ').trim();
+    if (text) out.push({ t: (ev.tStartMs || 0) / 1000, text });
+  }
+  return out;
+}
+
+function parseTimedTextXml(body) {
+  const out = [];
+  for (const m of String(body).matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)) {
+    const start = parseFloat((m[1].match(/\bstart="([\d.]+)"/) || [])[1]);
+    const text = xmlDecode(xmlDecode(m[2].replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ').trim();
+    if (text && !Number.isNaN(start)) out.push({ t: start, text });
+  }
+  return out;
+}
+
+function clock(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m)) + `:${String(s).padStart(2, '0')}`;
+}
+
+/** Joins caption lines into paragraphs, each starting with the time it begins: "[1:30] text…". */
+function formatTranscript(entries, everySeconds = 30) {
+  const paras = [];
+  let cur = null;
+  for (const e of entries) {
+    if (!cur || e.t - cur.t >= everySeconds) { cur = { t: e.t, parts: [] }; paras.push(cur); }
+    cur.parts.push(e.text);
+  }
+  return paras.map(p => `[${clock(p.t)}] ${p.parts.join(' ')}`).join('\n\n');
+}
+
+/**
+ * Downloads the captions of a YouTube video. `request` is Obsidian's requestUrl (so there is no browser
+ * cross-site limit). Works only for videos that have captions (written or automatic).
+ * @returns {{id, url, title, author, seconds, lang, auto, entries, text}}
+ */
+async function fetchYouTubeTranscript(input, { request, lang = 'en', every = 30 } = {}) {
+  const id = youtubeVideoId(input);
+  if (!id) throw new Error('That does not look like a YouTube link.');
+  const url = `https://www.youtube.com/watch?v=${id}`;
+  const headers = { 'User-Agent': YT_UA, 'Accept-Language': `${lang},en;q=0.8`, Cookie: 'CONSENT=PENDING+999; SOCS=CAI' };
+  let page;
+  try { page = await request({ url, headers, throw: false }); } catch (_) { throw new Error('YouTube could not be reached.'); }
+  if (page.status >= 400) throw new Error(`YouTube returned ${page.status}.`);
+  const info = parsePlayerResponse(String(page.text || ''));
+  if (!info) throw new Error('YouTube did not return the video details (it may be asking for a consent or sign-in page).');
+  if (info.status !== 'OK') throw new Error(`This video cannot be read: ${info.reason || info.status}.`);
+  const track = chooseCaptionTrack(info.tracks, lang);
+  if (!track || !track.baseUrl) throw new Error('This video has no captions.');
+  const base = String(track.baseUrl).replace(/([?&])fmt=[^&]*&?/, '$1').replace(/[?&]$/, '');
+  const sep = base.includes('?') ? '&' : '?';
+  let entries = [];
+  try { entries = parseJson3Transcript(String((await request({ url: `${base}${sep}fmt=json3`, headers, throw: false })).text || '')); } catch (_) { /* try the XML form */ }
+  if (!entries.length) {
+    try { entries = parseTimedTextXml(String((await request({ url: base, headers, throw: false })).text || '')); } catch (_) { /* handled below */ }
+  }
+  if (!entries.length) throw new Error('The captions could not be downloaded.');
+  return { id, url, title: info.title, author: info.author, seconds: info.seconds, lang: track.languageCode || lang, auto: track.kind === 'asr', entries, text: formatTranscript(entries, every) };
+}
+
+/** A safe note file name from a video title. */
+function transcriptFileName(title, id) {
+  const clean = String(title || '').replace(/[\\\/:*?"<>|#^\[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+  return clean || `YouTube ${id}`;
 }
 
 // ==================== AI FILE EDITOR ====================
@@ -2077,92 +3187,55 @@ class DiffViewModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.style.padding    = '0';
-    contentEl.style.display    = 'flex';
-    contentEl.style.flexDirection = 'column';
-    contentEl.style.height     = '80vh';
-    contentEl.style.maxWidth   = '100%';
-    contentEl.style.width      = '100%';
+    aipSet(contentEl, 'padding', '0');
+    aipSet(contentEl, 'display', 'flex');
+    aipSet(contentEl, 'flexDirection', 'column');
+    aipSet(contentEl, 'height', '80vh');
+    aipSet(contentEl, 'maxWidth', '100%');
+    aipSet(contentEl, 'width', '100%');
 
     // ── Header ────────────────────────────────────────────────────────────
     const header = contentEl.createDiv({ cls: 'ai-diff-header' });
-    header.style.display        = 'flex';
-    header.style.alignItems     = 'center';
-    header.style.justifyContent = 'space-between';
-    header.style.padding        = '16px 20px';
-    header.style.borderBottom   = '1px solid var(--background-modifier-border)';
-    header.style.flexShrink     = '0';
-    header.style.gap            = '12px';
+    header.addClass('aip-s5f9bd2ae');
 
     const titleWrap = header.createDiv();
-    titleWrap.style.display    = 'flex';
-    titleWrap.style.alignItems = 'center';
-    titleWrap.style.gap        = '10px';
+    titleWrap.addClass('aip-s4518c18d');
 
     const titleIcon = titleWrap.createSpan();
     setIcon(titleIcon, 'git-compare');
-    titleIcon.style.color = 'var(--text-accent)';
+    titleIcon.addClass('aip-s6713da65');
 
     const titleText = titleWrap.createEl('h2', { text: 'Review AI Changes' });
-    titleText.style.margin   = '0';
-    titleText.style.fontSize = '18px';
+    titleText.addClass('aip-s74b2995b');
 
     const changedCount = this.fileDiffs.filter(d => DiffComputer.hasChanges(d.diff)).length;
     const subtitle = header.createDiv({
       text: `${changedCount} of ${this.fileDiffs.length} file${this.fileDiffs.length !== 1 ? 's' : ''} modified`
     });
-    subtitle.style.fontSize = '13px';
-    subtitle.style.color    = 'var(--text-muted)';
+    subtitle.addClass('aip-sc31d6820');
 
     // ── Scrollable diff body ──────────────────────────────────────────────
     const body = contentEl.createDiv({ cls: 'ai-diff-body' });
-    body.style.flex      = '1';
-    body.style.overflowY = 'auto';
-    body.style.padding   = '16px 20px';
+    body.addClass('aip-s63ac2c09');
 
     this.fileDiffs.forEach(fd => this._renderFileDiff(body, fd));
 
     // ── Footer ────────────────────────────────────────────────────────────
     const footer = contentEl.createDiv({ cls: 'ai-diff-footer' });
-    footer.style.display        = 'flex';
-    footer.style.justifyContent = 'flex-end';
-    footer.style.alignItems     = 'center';
-    footer.style.gap            = '12px';
-    footer.style.padding        = '14px 20px';
-    footer.style.borderTop      = '1px solid var(--background-modifier-border)';
-    footer.style.flexShrink     = '0';
-    footer.style.background     = 'var(--background-primary)';
+    footer.addClass('aip-sbb73f336');
     this.footer = footer;
 
     const selectionHint = footer.createDiv({ cls: 'ai-diff-hint' });
-    selectionHint.style.flex     = '1';
-    selectionHint.style.fontSize = '12px';
-    selectionHint.style.color    = 'var(--text-muted)';
+    selectionHint.addClass('aip-scd6be3c8');
     selectionHint.textContent    = 'Uncheck files you want to skip';
     this.selectionHint = selectionHint;
 
     const cancelBtn = footer.createEl('button', { text: 'Cancel' });
-    cancelBtn.style.padding      = '8px 20px';
-    cancelBtn.style.borderRadius = '6px';
-    cancelBtn.style.border       = '1px solid var(--background-modifier-border)';
-    cancelBtn.style.background   = 'transparent';
-    cancelBtn.style.color        = 'var(--text-normal)';
-    cancelBtn.style.cursor       = 'pointer';
-    cancelBtn.style.fontSize     = '14px';
+    cancelBtn.addClass('aip-s3b1b264a');
     this.cancelBtn = cancelBtn;
 
     const applyBtn = footer.createEl('button');
-    applyBtn.style.padding      = '8px 20px';
-    applyBtn.style.borderRadius = '6px';
-    applyBtn.style.border       = 'none';
-    applyBtn.style.background   = 'var(--interactive-accent)';
-    applyBtn.style.color        = 'var(--text-on-accent)';
-    applyBtn.style.cursor       = 'pointer';
-    applyBtn.style.fontSize     = '14px';
-    applyBtn.style.fontWeight   = '600';
-    applyBtn.style.display      = 'flex';
-    applyBtn.style.alignItems   = 'center';
-    applyBtn.style.gap          = '6px';
+    applyBtn.addClass('aip-sc6bf355d');
     this.applyBtn = applyBtn;
 
     const applyIcon = applyBtn.createSpan();
@@ -2173,7 +3246,7 @@ class DiffViewModal extends Modal {
 
     applyBtn.addEventListener('click', async () => {
       applyBtn.disabled      = true;
-      applyBtn.style.opacity = '0.6';
+      aipSet(applyBtn, 'opacity', '0.6');
 
       const applied = [];
       const planned = this.fileDiffs.filter(fd => fd.selected && DiffComputer.hasChanges(fd.diff));
@@ -2219,17 +3292,7 @@ class DiffViewModal extends Modal {
     this.cancelBtn.textContent = 'Close';
 
     const revertBtn = this.footer.createEl('button', { cls: 'ai-diff-revert-btn' });
-    revertBtn.style.padding      = '8px 20px';
-    revertBtn.style.borderRadius = '6px';
-    revertBtn.style.border       = '1px solid var(--background-modifier-border)';
-    revertBtn.style.background   = 'var(--background-secondary)';
-    revertBtn.style.color        = 'var(--text-normal)';
-    revertBtn.style.cursor       = 'pointer';
-    revertBtn.style.fontSize     = '14px';
-    revertBtn.style.fontWeight   = '600';
-    revertBtn.style.display      = 'flex';
-    revertBtn.style.alignItems   = 'center';
-    revertBtn.style.gap          = '6px';
+    revertBtn.addClass('aip-s476d6289');
 
     const revertIcon = revertBtn.createSpan();
     setIcon(revertIcon, 'undo-2');
@@ -2237,7 +3300,7 @@ class DiffViewModal extends Modal {
 
     revertBtn.addEventListener('click', async () => {
       revertBtn.disabled      = true;
-      revertBtn.style.opacity = '0.6';
+      aipSet(revertBtn, 'opacity', '0.6');
 
       let reverted = 0;
       for (const fd of this._appliedFileDiffs) {
@@ -2263,28 +3326,16 @@ class DiffViewModal extends Modal {
    */
   _renderFileDiff(body, fd) {
     const section = body.createDiv({ cls: 'ai-diff-file-section' });
-    section.style.marginBottom   = '24px';
-    section.style.border         = '1px solid var(--background-modifier-border)';
-    section.style.borderRadius   = '8px';
-    section.style.overflow       = 'hidden';
+    section.addClass('aip-s4c9e8405');
 
     // ── File header row ──────────────────────────────────────────────────
     const fileHeader = section.createDiv({ cls: 'ai-diff-file-header' });
-    fileHeader.style.display        = 'flex';
-    fileHeader.style.alignItems     = 'center';
-    fileHeader.style.gap            = '10px';
-    fileHeader.style.padding        = '10px 14px';
-    fileHeader.style.background     = 'var(--background-secondary)';
-    fileHeader.style.borderBottom   = '1px solid var(--background-modifier-border)';
-    fileHeader.style.cursor         = 'pointer';
-    fileHeader.style.userSelect     = 'none';
+    fileHeader.addClass('aip-saf3f2a38');
 
     // Checkbox — controls whether this file's changes get applied
     const cbWrap = fileHeader.createDiv();
     const cb = cbWrap.createEl('input', { type: 'checkbox' });
-    cb.style.width  = '16px';
-    cb.style.height = '16px';
-    cb.style.cursor = 'pointer';
+    cb.addClass('aip-sc8aa8aa');
     cb.checked      = fd.selected;
     cb.addEventListener('change', (e) => { fd.selected = e.target.checked; });
     cb.addEventListener('click', e => e.stopPropagation());
@@ -2292,16 +3343,10 @@ class DiffViewModal extends Modal {
     // File icon + path
     const fileIcon = fileHeader.createSpan();
     setIcon(fileIcon, fd.error ? 'alert-triangle' : 'file-text');
-    fileIcon.style.color = fd.error ? 'var(--text-error)' : 'var(--text-muted)';
+    aipSet(fileIcon, 'color', fd.error ? 'var(--text-error)' : 'var(--text-muted)');
 
     const filePath = fileHeader.createSpan({ text: fd.file.path });
-    filePath.style.fontFamily  = 'monospace';
-    filePath.style.fontSize    = '13px';
-    filePath.style.fontWeight  = '600';
-    filePath.style.flex        = '1';
-    filePath.style.overflow    = 'hidden';
-    filePath.style.textOverflow = 'ellipsis';
-    filePath.style.whiteSpace  = 'nowrap';
+    filePath.addClass('aip-s518396dc');
 
     // Change summary badge
     const addedCount   = fd.diff.filter(d => d.type === 'added').length;
@@ -2309,57 +3354,41 @@ class DiffViewModal extends Modal {
 
     if (fd.error) {
       const errBadge = fileHeader.createSpan({ text: `⚠ ${fd.error}` });
-      errBadge.style.fontSize = '12px';
-      errBadge.style.color    = 'var(--text-error)';
+      errBadge.addClass('aip-s30abd49c');
     } else if (!DiffComputer.hasChanges(fd.diff)) {
       const noBadge = fileHeader.createSpan({ text: 'No changes' });
-      noBadge.style.fontSize = '12px';
-      noBadge.style.color    = 'var(--text-muted)';
+      noBadge.addClass('aip-s7fca1955');
     } else {
       if (addedCount > 0) {
         const addBadge = fileHeader.createSpan({ text: `+${addedCount}` });
-        addBadge.style.color      = '#22c55e';
-        addBadge.style.fontWeight = '700';
-        addBadge.style.fontSize   = '13px';
-        addBadge.style.marginLeft = '4px';
+        addBadge.addClass('aip-scee5b581');
       }
       if (removedCount > 0) {
         const remBadge = fileHeader.createSpan({ text: `-${removedCount}` });
-        remBadge.style.color      = '#ef4444';
-        remBadge.style.fontWeight = '700';
-        remBadge.style.fontSize   = '13px';
-        remBadge.style.marginLeft = '4px';
+        remBadge.addClass('aip-s597f6764');
       }
     }
 
     // Collapse chevron
     const chevron = fileHeader.createSpan();
     setIcon(chevron, 'chevron-down');
-    chevron.style.color      = 'var(--text-muted)';
-    chevron.style.flexShrink = '0';
-    chevron.style.transition = 'transform 0.15s';
+    chevron.addClass('aip-s9b2bb129');
 
     // ── Diff content (collapsible) ───────────────────────────────────────
     const diffContent = section.createDiv({ cls: 'ai-diff-content' });
-    diffContent.style.fontFamily  = 'monospace';
-    diffContent.style.fontSize    = '13px';
-    diffContent.style.lineHeight  = '1.6';
-    diffContent.style.overflow    = 'auto';
-    diffContent.style.maxHeight   = '400px';
+    diffContent.addClass('aip-se0a78fdc');
 
     // Toggle collapse on header click
     let collapsed = false;
     fileHeader.addEventListener('click', () => {
       collapsed = !collapsed;
-      diffContent.style.display = collapsed ? 'none' : '';
-      chevron.style.transform   = collapsed ? 'rotate(-90deg)' : '';
+      aipSet(diffContent, 'display', collapsed ? 'none' : '');
+      aipSet(chevron, 'transform', collapsed ? 'rotate(-90deg)' : '');
     });
 
     if (fd.error || !DiffComputer.hasChanges(fd.diff)) {
       const msg = diffContent.createDiv();
-      msg.style.padding = '16px';
-      msg.style.color   = 'var(--text-muted)';
-      msg.style.textAlign = 'center';
+      msg.addClass('aip-s29ba997c');
       msg.textContent   = fd.error ? `Error: ${fd.error}` : '✓ No changes — file content is identical';
       return;
     }
@@ -2398,31 +3427,26 @@ class DiffViewModal extends Modal {
     const renderLine = (container, idx) => {
       const { type, line } = diff[idx];
       const lineEl = container.createDiv({ cls: `ai-diff-line ai-diff-${type}` });
-      lineEl.style.padding      = '1px 14px 1px 28px';
-      lineEl.style.position     = 'relative';
-      lineEl.style.whiteSpace   = 'pre';
-      lineEl.style.overflowX    = 'auto';
+      lineEl.addClass('aip-sd5df350b');
 
       const marker = lineEl.createSpan({ text: type === 'added' ? '+' : type === 'removed' ? '−' : ' ' });
-      marker.style.position   = 'absolute';
-      marker.style.left       = '8px';
-      marker.style.userSelect = 'none';
+      marker.addClass('aip-s8646b4eb');
 
       let strong = null;
       if (type === 'added') {
-        lineEl.style.background = 'rgba(34,197,94,0.15)';
-        lineEl.style.color      = '#16a34a';
-        marker.style.color      = '#16a34a';
-        marker.style.fontWeight = '700';
+        aipSet(lineEl, 'background', 'rgba(34,197,94,0.15)');
+        aipSet(lineEl, 'color', '#16a34a');
+        aipSet(marker, 'color', '#16a34a');
+        aipSet(marker, 'fontWeight', '700');
         strong = 'rgba(34,197,94,0.45)';
       } else if (type === 'removed') {
-        lineEl.style.background = 'rgba(239,68,68,0.15)';
-        lineEl.style.color      = '#dc2626';
-        marker.style.color      = '#dc2626';
-        marker.style.fontWeight = '700';
+        aipSet(lineEl, 'background', 'rgba(239,68,68,0.15)');
+        aipSet(lineEl, 'color', '#dc2626');
+        aipSet(marker, 'color', '#dc2626');
+        aipSet(marker, 'fontWeight', '700');
         strong = 'rgba(239,68,68,0.45)';
       } else {
-        lineEl.style.color = 'var(--text-muted)';
+        aipSet(lineEl, 'color', 'var(--text-muted)');
       }
 
       const segments = strong ? getSegments(idx) : null;
@@ -2432,8 +3456,8 @@ class DiffViewModal extends Modal {
         segments.forEach(seg => {
           if (!seg.changed) { lineEl.appendChild(document.createTextNode(seg.text)); return; }
           const hl = lineEl.createSpan({ text: seg.text });
-          hl.style.background   = strong;     // darker shade only where the words differ
-          hl.style.borderRadius = '3px';
+          aipSet(hl, 'background', strong);     // darker shade only where the words differ
+          hl.addClass('aip-sc813dbcc');
         });
       }
     };
@@ -2465,23 +3489,12 @@ class DiffViewModal extends Modal {
   _renderGap(container, start, end, renderLine) {
     const CHUNK = 100, MAX_ALL = 3000;
     const sep = container.createDiv({ cls: 'ai-diff-sep' });
-    sep.style.display      = 'flex';
-    sep.style.alignItems   = 'center';
-    sep.style.gap          = '14px';
-    sep.style.padding      = '4px 14px';
-    sep.style.background   = 'var(--background-secondary)';
-    sep.style.color        = 'var(--text-muted)';
-    sep.style.fontSize     = '12px';
-    sep.style.fontFamily   = 'var(--font-interface)';
-    sep.style.borderTop    = '1px solid var(--background-modifier-border)';
-    sep.style.borderBottom = '1px solid var(--background-modifier-border)';
+    sep.addClass('aip-sf251a2ec');
 
     const label = sep.createSpan();
     const mkLink = (text) => {
       const l = sep.createSpan({ text });
-      l.style.cursor = 'pointer';
-      l.style.color  = 'var(--text-accent)';
-      l.style.fontWeight = '600';
+      l.addClass('aip-s70acceb4');
       return l;
     };
     const moreLink = mkLink(`Show ${CHUNK} more`);
@@ -2492,8 +3505,8 @@ class DiffViewModal extends Modal {
       const left = end - from;
       if (left <= 0) { sep.remove(); return; }
       label.textContent = `⋯ ${left.toLocaleString()} unchanged line${left !== 1 ? 's' : ''} hidden`;
-      moreLink.style.display = left > CHUNK ? '' : 'none';
-      allLink.style.display  = left <= MAX_ALL ? '' : 'none';
+      aipSet(moreLink, 'display', left > CHUNK ? '' : 'none');
+      aipSet(allLink, 'display', left <= MAX_ALL ? '' : 'none');
     };
     const reveal = (count) => {
       const stop = Math.min(end, from + count);
@@ -2511,6 +3524,2017 @@ class DiffViewModal extends Modal {
   onClose() {
     this.contentEl.empty();
   }
+}
+
+/**
+ * Splits a line diff into reviewable hunks: each run of removed/added lines between
+ * unchanged lines is one hunk. Uses an exact (whitespace-sensitive) diff so that
+ * accepting every hunk reproduces the proposed text.
+ * @returns {{diff: {type:string,line:string}[], hunks: {id:number, from:number, to:number}[]}}
+ */
+function buildReviewHunks(original, updated) {
+  const diff = DiffComputer.computeLineDiff(original, updated, { ignoreWhitespace: false });
+  const hunks = [];
+  let open = null;
+  diff.forEach((d, i) => {
+    if (d.type === 'unchanged') { if (open) { open.to = i; hunks.push(open); open = null; } }
+    else if (!open) open = { id: hunks.length, from: i, to: i + 1 };
+  });
+  if (open) { open.to = diff.length; hunks.push(open); }
+  hunks.forEach((h, k) => { h.id = k; });
+  return { diff, hunks };
+}
+
+/** Rebuilds the file from the diff, keeping the new lines of accepted hunks and the old lines of the rest. */
+function applyReviewSelection(diff, hunks, accepted) {
+  const take = new Set(accepted);
+  const hunkAt = new Map();
+  hunks.forEach(h => { for (let i = h.from; i < h.to; i++) hunkAt.set(i, h.id); });
+  const out = [];
+  diff.forEach((d, i) => {
+    if (d.type === 'unchanged') { out.push(d.line); return; }
+    const on = take.has(hunkAt.get(i));
+    if (d.type === 'added' && on) out.push(d.line);
+    else if (d.type === 'removed' && !on) out.push(d.line);
+  });
+  return out.join('\n');
+}
+
+/**
+ * Awaitable review for FileOpExecutor (PDR §4.7). Shows every change as its own hunk
+ * with a checkbox (a single change shows the plain file diff). It writes nothing itself:
+ * it settles a Promise with accept / reject / partial and the executor does the write, so
+ * the conflict check and Undo stay in one place. Closing the window counts as Reject.
+ */
+class FileOpReviewModal extends DiffViewModal {
+  constructor(app, plugin, req, resolve) {
+    const base = String(req.path).split('/').pop();
+    const file = app.vault.getAbstractFileByPath(req.path) || { path: req.path, basename: base.replace(/\.[^.]+$/, ''), name: base, extension: (base.split('.').pop() || '') };
+    const fd = {
+      file,
+      originalContent: req.original,
+      newContent: req.updated,
+      diff: DiffComputer.computeLineDiff(req.original, req.updated, { ignoreWhitespace: plugin.settings.ignoreWhitespaceInDiff !== false }),
+      selected: true,
+      chatMessage: '',
+      error: null
+    };
+    super(app, plugin, [fd], null);
+    this.req = req;
+    this._resolve = resolve;
+    this._settled = false;
+    const h = buildReviewHunks(req.original, req.updated);
+    this._diff = h.diff;
+    this._hunks = h.hunks;
+    this._accepted = new Set(h.hunks.map(x => x.id));
+  }
+
+  _settle(verdict) {
+    if (this._settled) return;
+    this._settled = true;
+    this._resolve(verdict);
+  }
+
+  /** The decision for the current checkbox state. */
+  verdict() {
+    const total = this._hunks.length;
+    const n = this._accepted.size;
+    if (n === 0) return { decision: 'reject', rejectedHunks: total };
+    if (n === total) return { decision: 'accept', appliedHunks: total, rejectedHunks: 0 };
+    return {
+      decision: 'partial',
+      content: applyReviewSelection(this._diff, this._hunks, [...this._accepted]),
+      appliedHunks: n,
+      rejectedHunks: total - n
+    };
+  }
+
+  _renderHunk(parent, h, label) {
+    return renderReviewHunk(parent, { diff: this._diff, accepted: this._accepted }, h, label, () => this._updateFooter());
+  }
+
+  _updateFooter() {
+    if (!this._acceptBtn) return;
+    const n = this._accepted.size, total = this._hunks.length;
+    this._acceptBtn.textContent = total <= 1 ? 'Accept change' : (n === total ? 'Accept all changes' : n === 0 ? 'Reject all' : `Accept ${n} of ${total}`);
+  }
+
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass('aip-modal-fill');
+
+    const header = contentEl.createDiv({ cls: 'aip-review-head' });
+    header.createEl('h2', { text: this.req.op === 'create' ? 'Review new file' : this._hunks.length > 1 ? `Review ${this._hunks.length} changes` : 'Review AI change', cls: 'aip-review-title' });
+    header.createDiv({ text: this.req.path, cls: 'aip-review-path' });
+    if (this.req.warning) header.createDiv({ text: `⚠ ${this.req.warning}`, cls: 'aip-review-warn' });
+
+    const body = contentEl.createDiv({ cls: 'aip-review-body' });
+    if (this._hunks.length > 1) this._hunks.forEach((h, k) => this._renderHunk(body, h, `Change ${k + 1} of ${this._hunks.length}`));
+    else this.fileDiffs.forEach(fd => this._renderFileDiff(body, fd));
+
+    const footer = contentEl.createDiv({ cls: 'aip-bar' });
+    const reject = footer.createEl('button', { text: this._hunks.length > 1 ? 'Reject all' : 'Reject', cls: 'aip-btn' });
+    reject.addEventListener('click', () => { this._settle({ decision: 'reject', rejectedHunks: this._hunks.length }); this.close(); });
+
+    const accept = footer.createEl('button', { text: 'Accept change', cls: 'aip-btn mod-cta' });
+    this._acceptBtn = accept;
+    this._updateFooter();
+    if (typeof accept.focus === 'function') accept.focus();
+    accept.addEventListener('click', () => { this._settle(this.verdict()); this.close(); });
+  }
+
+  onClose() {
+    this._settle({ decision: 'reject' });
+    this.contentEl.empty();
+  }
+}
+
+/**
+ * Draws one reviewable change (checkbox + context + red/green lines).
+ * `st` needs { diff, accepted:Set }. Returns the elements so callers can focus or scroll to it.
+ */
+function renderReviewHunk(parent, st, h, label, onChange) {
+  const box = parent.createDiv({ cls: 'aip-hunk' });
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', label);
+
+  // A label, so tapping the words also toggles the box.
+  const head = box.createEl('label', { cls: 'aip-hunk-head' });
+  const cb = head.createEl('input');
+  cb.type = 'checkbox';
+  cb.checked = st.accepted.has(h.id);
+  cb.setAttribute('aria-label', `Apply ${label.charAt(0).toLowerCase()}${label.slice(1)}`);
+  head.createSpan({ text: label });
+  cb.addEventListener('change', () => {
+    if (cb.checked) st.accepted.add(h.id); else st.accepted.delete(h.id);
+    if (onChange) onChange(h.id);
+  });
+
+  const pre = box.createEl('pre', { cls: 'aip-hunk-code' });
+  pre.setAttribute('aria-label', `${label}: lines starting with minus are removed, with plus are added`);
+  const ctx = 2, cap = 40;
+
+  // Pair each removed line with the added line that replaced it, to highlight the words that changed.
+  const pairOf = new Map();
+  for (let i = h.from; i < h.to;) {
+    if (st.diff[i].type !== 'removed') { i++; continue; }
+    const r0 = i; while (i < h.to && st.diff[i].type === 'removed') i++;
+    const a0 = i; while (i < h.to && st.diff[i].type === 'added') i++;
+    const n = Math.min(a0 - r0, i - a0);
+    for (let k = 0; k < n; k++) { pairOf.set(r0 + k, a0 + k); pairOf.set(a0 + k, r0 + k); }
+  }
+  const segCache = new Map();
+  const segmentsFor = (idx) => {
+    if (!pairOf.has(idx)) return null;
+    const other = pairOf.get(idx);
+    const rem = st.diff[idx].type === 'removed' ? idx : other;
+    const add = st.diff[idx].type === 'added' ? idx : other;
+    if (st.diff[rem].line.length > 300 || st.diff[add].line.length > 300) return null;
+    let r = segCache.get(rem);
+    if (r === undefined) { r = DiffComputer.wordDiff(st.diff[rem].line, st.diff[add].line, false); segCache.set(rem, r); }
+    if (!r || r.similarity < 0.4) return null;   // too different: plain full-line colour
+    return st.diff[idx].type === 'removed' ? r.oldSegs : r.newSegs;
+  };
+
+  const lineEl = (text, lineCls, mark, segs, wordCls) => {
+    if (!segs) {
+      pre.createDiv({ text: mark + (text.length > 300 ? text.slice(0, 300) + ' …' : text), cls: lineCls || undefined });
+      return;
+    }
+    const el = pre.createDiv({ cls: lineCls });
+    el.createSpan({ text: mark });
+    for (const seg of segs) el.createSpan({ text: seg.text, cls: seg.changed ? wordCls : undefined });
+  };
+  for (let i = Math.max(0, h.from - ctx); i < h.from; i++) lineEl(st.diff[i].line, '', '  ');
+  let shown = 0;
+  for (let i = h.from; i < h.to; i++) {
+    if (shown++ >= cap) { lineEl(`… ${h.to - i} more line(s)`, '', '  '); break; }
+    const d = st.diff[i];
+    const add = d.type === 'added';
+    lineEl(d.line, add ? 'aip-line-add' : 'aip-line-del', add ? '+ ' : '- ', segmentsFor(i), add ? 'aip-word-add' : 'aip-word-del');
+  }
+  for (let i = h.to; i < Math.min(st.diff.length, h.to + ctx); i++) lineEl(st.diff[i].line, '', '  ');
+  return { box, cb };
+}
+
+/** The state of one review: hunks, which are accepted, which one has focus, and the resulting decision. */
+class ReviewSession {
+  constructor(req) {
+    this.req = req;
+    const h = buildReviewHunks(req.original, req.updated);
+    this.diff = h.diff;
+    this.hunks = h.hunks;
+    this.accepted = new Set(h.hunks.map(x => x.id));
+    this.focus = 0;
+  }
+  move(delta) {
+    if (!this.hunks.length) return this.focus;
+    this.focus = (this.focus + delta + this.hunks.length) % this.hunks.length;
+    return this.focus;
+  }
+  set(id, on) { if (on) this.accepted.add(id); else this.accepted.delete(id); }
+  verdict() {
+    const total = this.hunks.length, n = this.accepted.size;
+    if (n === 0) return { decision: 'reject', rejectedHunks: total };
+    if (n === total) return { decision: 'accept', appliedHunks: total, rejectedHunks: 0 };
+    return { decision: 'partial', content: applyReviewSelection(this.diff, this.hunks, [...this.accepted]), appliedHunks: n, rejectedHunks: total - n };
+  }
+}
+
+/**
+ * Review as a workspace tab (PDR 4.6): Obsidian stays usable while a change waits.
+ * Keys while the tab has focus: j / ArrowDown next, k / ArrowUp previous, a accept, r reject.
+ * Closing the tab without applying counts as Reject. Unified view only.
+ */
+class FileOpReviewView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.reviewId = null;
+    this.pending = null;
+    this.session = null;
+    this._settled = false;
+    this._boxes = [];
+  }
+  getViewType() { return VIEW_TYPE_FILE_REVIEW; }
+  getIcon() { return 'file-diff'; }
+  getDisplayText() {
+    const p = this.session && this.session.req.path;
+    return p ? `Review: ${String(p).split('/').pop()}` : 'AI review';
+  }
+  getState() { return { reviewId: this.reviewId }; }
+
+  async setState(state, result) {
+    this.reviewId = state && state.reviewId;
+    const pend = this.plugin._pendingReviews && this.plugin._pendingReviews.get(this.reviewId);
+    if (!pend) {
+      // Restored after a restart: the change this tab was for no longer exists.
+      this.contentEl.empty();
+      this.contentEl.createEl('p', { text: 'This review has expired. Ask the AI to make the change again.' });
+      this._settled = true;
+      setTimeout(() => { try { this.leaf.detach(); } catch (_) { /* already gone */ } }, 0);
+      return;
+    }
+    this.pending = pend;
+    this.session = new ReviewSession(pend.req);
+    this.render();
+    if (typeof super.setState === 'function') await super.setState(state, result);
+  }
+
+  _settle(verdict) {
+    if (this._settled) return;
+    this._settled = true;
+    if (this.pending) this.pending.resolve(verdict);
+  }
+
+  render() {
+    const ses = this.session;
+    const root = this.contentEl;
+    root.empty();
+    root.tabIndex = 0;
+    root.addClass('aip-review-root');
+    root.setAttribute('role', 'region');
+    root.setAttribute('aria-label', `Review of ${ses.req.path}`);
+
+    // Spoken to screen readers (polite): which change has focus and how many will be applied.
+    this._live = root.createDiv({ cls: 'aip-sr-only' });
+    this._live.setAttribute('aria-live', 'polite');
+    this._live.setAttribute('role', 'status');
+
+    const header = root.createDiv({ cls: 'aip-review-head' });
+    const n = ses.hunks.length;
+    header.createEl('h3', { text: ses.req.op === 'create' ? 'Review new file' : `Review ${n} change${n === 1 ? '' : 's'}`, cls: 'aip-review-title' });
+    header.createDiv({ text: ses.req.path, cls: 'aip-review-path' });
+    if (ses.req.warning) header.createDiv({ text: `⚠ ${ses.req.warning}`, cls: 'aip-review-warn' });
+
+    const body = root.createDiv({ cls: 'aip-review-body' });
+    this._boxes = ses.hunks.map((h, k) => renderReviewHunk(body, ses, h, `Change ${k + 1} of ${n}`, () => this._refresh()));
+
+    const bar = root.createDiv({ cls: 'aip-bar' });
+    const btn = (text, fn, cls) => {
+      const b = bar.createEl('button', { text, cls: cls ? `aip-btn ${cls}` : 'aip-btn' });
+      b.addEventListener('click', fn);
+      return b;
+    };
+    btn('Previous', () => this._go(-1));
+    btn('Next', () => this._go(1));
+    bar.createDiv({ cls: 'aip-spacer' });
+    btn('Reject all', () => this._finish({ decision: 'reject', rejectedHunks: n }));
+    btn('Accept all', () => { ses.hunks.forEach(h => ses.set(h.id, true)); this._finish(ses.verdict()); });
+    this._applyBtn = btn('Apply', () => this._finish(ses.verdict()), 'mod-cta');
+    this._refresh();
+
+    root.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'TEXTAREA')) return;
+      const k = e.key;
+      if (k === 'j' || k === 'ArrowDown') { e.preventDefault(); this._go(1); }
+      else if (k === 'k' || k === 'ArrowUp') { e.preventDefault(); this._go(-1); }
+      else if (k === 'a') { e.preventDefault(); this._mark(true); }
+      else if (k === 'r') { e.preventDefault(); this._mark(false); }
+    });
+    this._highlight();
+    if (typeof root.focus === 'function') root.focus();
+  }
+
+  _announce(msg) { if (this._live) this._live.textContent = msg; }
+
+  _go(d) {
+    this.session.move(d);
+    this._highlight();
+    const k = this.session.focus;
+    this._announce(`Change ${k + 1} of ${this.session.hunks.length}, ${this.session.accepted.has(this.session.hunks[k].id) ? 'will be applied' : 'will be skipped'}`);
+  }
+  _mark(on) {
+    const h = this.session.hunks[this.session.focus];
+    if (!h) return;
+    this.session.set(h.id, on);
+    if (this._boxes[this.session.focus]) this._boxes[this.session.focus].cb.checked = on;
+    this._refresh();
+    this._announce(`Change ${this.session.focus + 1} ${on ? 'will be applied' : 'will be skipped'}. ${this.session.accepted.size} of ${this.session.hunks.length} will be applied.`);
+  }
+  _highlight() {
+    this._boxes.forEach((b, i) => {
+      const on = i === this.session.focus;
+      b.box.toggleClass('is-focused', on);
+      if (on) b.box.setAttribute('aria-current', 'true'); else b.box.removeAttribute('aria-current');
+    });
+    const cur = this._boxes[this.session.focus];
+    if (cur && cur.box.scrollIntoView) cur.box.scrollIntoView({ block: 'nearest' });
+  }
+  _refresh() {
+    if (!this._applyBtn) return;
+    const n = this.session.accepted.size, total = this.session.hunks.length;
+    this._applyBtn.textContent = n === total ? 'Apply all' : n === 0 ? 'Reject all' : `Apply ${n} of ${total}`;
+  }
+  _finish(verdict) {
+    this._settle(verdict);
+    try { this.leaf.detach(); } catch (_) { /* already closed */ }
+  }
+  async onClose() {
+    this._settle({ decision: 'reject' });
+    this.contentEl.empty();
+  }
+}
+
+// ==================== DESIGN SYSTEM (PDR 7.1) ====================
+
+/**
+ * Stylesheet for the plugin's newer screens. Tokens are mapped to Obsidian's own variables, so there are
+ * no colour literals and light, dark and community themes all apply. Class prefix: aip-.
+ * It is injected as one <style> element (id below) and removed again when the plugin unloads.
+ */
+const DESIGN_CSS_ID = 'ai-plugin-design-css';
+const DESIGN_CSS = `
+/* --- tokens --- */
+body {
+  --aip-gap-1: var(--size-4-1);
+  --aip-gap-2: var(--size-4-2);
+  --aip-gap-3: var(--size-4-3);
+  --aip-gap-4: var(--size-4-4);
+  --aip-radius: var(--radius-m);
+  --aip-border: var(--background-modifier-border);
+  --aip-focus: var(--interactive-accent);
+  --aip-add: rgba(var(--color-green-rgb), 0.18);
+  --aip-add-strong: rgba(var(--color-green-rgb), 0.45);
+  --aip-del: rgba(var(--color-red-rgb), 0.18);
+  --aip-del-strong: rgba(var(--color-red-rgb), 0.45);
+  --aip-fast: 120ms;
+  --aip-panel: 200ms;
+  --aip-hit: 32px;
+}
+@media (pointer: coarse) { body { --aip-hit: 44px; } }
+
+/* --- keyboard focus is always visible --- */
+.aip-btn:focus-visible,
+.aip-select:focus-visible,
+.aip-input:focus-visible,
+.aip-textarea:focus-visible,
+.aip-hunk-head input:focus-visible,
+.aip-review-root:focus-visible {
+  outline: 2px solid var(--aip-focus);
+  outline-offset: 2px;
+}
+
+/* --- buttons --- */
+.aip-btn { min-height: var(--aip-hit); transition: background-color var(--aip-fast) ease, transform var(--aip-fast) ease; }
+.aip-btn:active { transform: translateY(1px); }
+.aip-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* --- review: one change (hunk) --- */
+.aip-hunk {
+  border: 1px solid var(--aip-border);
+  border-radius: var(--aip-radius);
+  margin-bottom: var(--aip-gap-3);
+  overflow: hidden;
+  transition: border-color var(--aip-fast) ease;
+}
+.aip-hunk.is-focused { border-color: var(--aip-focus); border-width: 2px; }
+.aip-hunk-head {
+  display: flex;
+  align-items: center;
+  gap: var(--aip-gap-2);
+  padding: var(--aip-gap-2) var(--aip-gap-3);
+  min-height: var(--aip-hit);
+  cursor: pointer;
+  background: var(--background-secondary);
+}
+.aip-hunk-head input { min-width: 20px; min-height: 20px; }
+@media (pointer: coarse) { .aip-hunk-head input { min-width: 24px; min-height: 24px; } }
+.aip-hunk-code {
+  margin: 0;
+  padding: var(--aip-gap-2) var(--aip-gap-3);
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--font-smaller);
+}
+.aip-line-add { background: var(--aip-add); }
+.aip-line-del { background: var(--aip-del); }
+.aip-word-add { background: var(--aip-add-strong); border-radius: 2px; }
+.aip-word-del { background: var(--aip-del-strong); border-radius: 2px; }
+
+/* --- review tab / window layout --- */
+.aip-review-root { display: flex; flex-direction: column; height: 100%; padding: 0; outline: none; container-type: inline-size; position: relative; }
+.aip-modal-fill { padding: 0; display: flex; flex-direction: column; height: 80vh; width: 100%; max-width: 100%; }
+.aip-review-head { padding: var(--aip-gap-3) var(--aip-gap-4); border-bottom: 1px solid var(--aip-border); flex-shrink: 0; }
+.aip-review-title { margin: 0; }
+.aip-review-path { color: var(--text-muted); font-size: var(--font-smallest); }
+.aip-review-warn { color: var(--text-error); font-size: var(--font-smaller); margin-top: var(--aip-gap-2); }
+.aip-review-body { flex: 1; overflow-y: auto; padding: var(--aip-gap-3) var(--aip-gap-4); }
+.aip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--aip-gap-2);
+  justify-content: flex-end;
+  padding: var(--aip-gap-3) var(--aip-gap-4);
+  border-top: 1px solid var(--aip-border);
+  background: var(--background-primary);
+  flex-shrink: 0;
+}
+.aip-spacer { flex: 1; }
+@media (pointer: coarse) { .aip-bar { padding-bottom: calc(var(--aip-gap-3) + env(safe-area-inset-bottom, 0px)); } }
+@container (max-width: 480px) {
+  .aip-bar { justify-content: stretch; }
+  .aip-bar .aip-btn { flex: 1 1 40%; }
+  .aip-bar .aip-spacer { display: none; }
+}
+.aip-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* --- small modals and settings rows --- */
+.aip-modal-actions { display: flex; gap: var(--aip-gap-2); justify-content: flex-end; margin-top: var(--aip-gap-3); }
+.aip-row { margin-bottom: var(--aip-gap-4); }
+.aip-label { display: block; }
+.aip-select, .aip-input, .aip-textarea {
+  padding: var(--aip-gap-2);
+  margin-top: var(--aip-gap-1);
+  border-radius: var(--aip-radius);
+  border: 1px solid var(--aip-border);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+  box-sizing: border-box;
+}
+.aip-select, .aip-textarea { width: 100%; }
+.aip-input-num { width: 100px; }
+.aip-mono { font-family: var(--font-monospace); font-size: var(--font-smaller); }
+.aip-hint { font-size: var(--font-smaller); color: var(--text-muted); margin-top: var(--aip-gap-1); }
+.aip-hint.is-danger { color: var(--text-error); }
+.aip-muted { color: var(--text-muted); }
+
+/* --- the plugin's older chat screens and dialogs: keyboard focus, touch and motion --- */
+[data-type="ai-sidebar"] :is(button, [role="button"], input, textarea, select, a):focus-visible,
+[data-type="ai-chat-page"] :is(button, [role="button"], input, textarea, select, a):focus-visible,
+.ai-custom-modal :is(button, input, textarea, select):focus-visible {
+  outline: 2px solid var(--aip-focus) !important;
+  outline-offset: 2px !important;
+}
+@media (pointer: coarse) {
+  .ai-modal-btn-container button { min-height: var(--aip-hit); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-type="ai-sidebar"] *, [data-type="ai-chat-page"] *, .ai-custom-modal *, .aip-hunk, .aip-btn {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* --- search, relevant notes, sources and citations --- */
+.aip-search { min-width: min(640px, 92vw); }
+.aip-search-input { width: 100%; margin-bottom: var(--aip-gap-2); }
+.aip-results { display: flex; flex-direction: column; gap: var(--aip-gap-2); max-height: 60vh; overflow-y: auto; }
+.aip-relevant { padding: 0; display: flex; flex-direction: column; height: 100%; }
+.aip-relevant .aip-results { padding: var(--aip-gap-3); flex: 1; max-height: none; }
+.aip-result { border: 1px solid var(--aip-border); border-radius: var(--aip-radius); padding: var(--aip-gap-2) var(--aip-gap-3); cursor: pointer; transition: border-color var(--aip-fast) ease, background-color var(--aip-fast) ease; }
+.aip-result:hover, .aip-result.is-selected { border-color: var(--aip-focus); background: var(--background-secondary); }
+.aip-result:focus-visible { outline: 2px solid var(--aip-focus); outline-offset: 2px; }
+.aip-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--aip-gap-3); }
+.aip-result-title { font-weight: var(--font-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aip-result-path { color: var(--text-muted); font-size: var(--font-smallest); }
+.aip-result-reasons { color: var(--text-accent); font-size: var(--font-smallest); }
+.aip-result-snippet { margin-top: var(--aip-gap-1); font-size: var(--font-smaller); }
+.aip-result-actions { display: flex; justify-content: flex-end; margin-top: var(--aip-gap-2); }
+.aip-relbar { flex: 0 0 64px; height: 6px; border-radius: 3px; background: var(--aip-border); overflow: hidden; }
+.aip-relbar-fill { height: 100%; width: calc(var(--aip-w, 0) * 1%); background: var(--interactive-accent); }
+.aip-sources-panel { margin-top: var(--aip-gap-2); font-size: var(--font-smaller); }
+.aip-sources-panel > summary { cursor: pointer; color: var(--text-muted); }
+.aip-source { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--aip-gap-2); padding: var(--aip-gap-1) 0; border-top: 1px solid var(--aip-border); }
+.aip-source-n { color: var(--text-accent); font-weight: var(--font-semibold); }
+.aip-source-title { cursor: pointer; color: var(--text-accent); background: none; border: none; padding: 0; text-align: left; box-shadow: none; }
+.aip-source-meta { color: var(--text-muted); font-size: var(--font-smallest); }
+.aip-source-snippet { grid-column: 2; }
+.aip-source .aip-relbar { grid-column: 2; margin-top: var(--aip-gap-1); }
+.aip-cite { font-size: 0.8em; vertical-align: super; }
+.aip-cite button { color: var(--text-accent); cursor: pointer; background: none; border: none; padding: 0 1px; box-shadow: none; font-size: inherit; }
+.aip-hidden { display: none !important; }
+
+/* --- Quick Ask --- */
+.aip-quickask { position: fixed; left: calc(var(--aip-x, 80) * 1px); top: calc(var(--aip-y, 120) * 1px); z-index: var(--layer-popover); width: min(520px, 92vw); max-height: 70vh; overflow-y: auto; padding: var(--aip-gap-3); background: var(--background-primary); border: 1px solid var(--aip-border); border-radius: var(--aip-radius); box-shadow: var(--shadow-l); }
+.aip-quickask-result { white-space: pre-wrap; word-break: break-word; margin-top: var(--aip-gap-2); font-size: var(--font-smaller); }
+
+/* --- no motion for people who ask for none --- */
+@media (prefers-reduced-motion: reduce) {
+  .aip-btn, .aip-hunk, .aip-result, [class*="aip-"], [class*="ai-"] { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
+`;
+
+/**
+ * Rules generated from the inline styles that used to be set one property at a time in code.
+ * Each class stands for one fixed set of declarations; the selector repeats the class so it ranks above
+ * ordinary theme rules, like the inline style it replaced.
+ */
+const GENERATED_CSS = `
+.aip-s5f9bd2ae.aip-s5f9bd2ae.aip-s5f9bd2ae { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--background-modifier-border); flex-shrink: 0; gap: 12px; }
+.aip-s4518c18d.aip-s4518c18d.aip-s4518c18d { display: flex; align-items: center; gap: 10px; }
+.aip-s6713da65.aip-s6713da65.aip-s6713da65 { color: var(--text-accent); }
+.aip-s74b2995b.aip-s74b2995b.aip-s74b2995b { margin: 0; font-size: 18px; }
+.aip-sc31d6820.aip-sc31d6820.aip-sc31d6820 { font-size: 13px; color: var(--text-muted); }
+.aip-s63ac2c09.aip-s63ac2c09.aip-s63ac2c09 { flex: 1; overflow-y: auto; padding: 16px 20px; }
+.aip-sbb73f336.aip-sbb73f336.aip-sbb73f336 { display: flex; justify-content: flex-end; align-items: center; gap: 12px; padding: 14px 20px; border-top: 1px solid var(--background-modifier-border); flex-shrink: 0; background: var(--background-primary); }
+.aip-scd6be3c8.aip-scd6be3c8.aip-scd6be3c8 { flex: 1; font-size: 12px; color: var(--text-muted); }
+.aip-s3b1b264a.aip-s3b1b264a.aip-s3b1b264a { padding: 8px 20px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: transparent; color: var(--text-normal); cursor: pointer; font-size: 14px; }
+.aip-sc6bf355d.aip-sc6bf355d.aip-sc6bf355d { padding: 8px 20px; border-radius: 6px; border: none; background: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.aip-s476d6289.aip-s476d6289.aip-s476d6289 { padding: 8px 20px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); cursor: pointer; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.aip-s4c9e8405.aip-s4c9e8405.aip-s4c9e8405 { margin-bottom: 24px; border: 1px solid var(--background-modifier-border); border-radius: 8px; overflow: hidden; }
+.aip-saf3f2a38.aip-saf3f2a38.aip-saf3f2a38 { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--background-secondary); border-bottom: 1px solid var(--background-modifier-border); cursor: pointer; user-select: none; }
+.aip-sc8aa8aa.aip-sc8aa8aa.aip-sc8aa8aa { width: 16px; height: 16px; cursor: pointer; }
+.aip-s518396dc.aip-s518396dc.aip-s518396dc { font-family: monospace; font-size: 13px; font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aip-s30abd49c.aip-s30abd49c.aip-s30abd49c { font-size: 12px; color: var(--text-error); }
+.aip-s7fca1955.aip-s7fca1955.aip-s7fca1955 { font-size: 12px; color: var(--text-muted); }
+.aip-scee5b581.aip-scee5b581.aip-scee5b581 { color: #22c55e; font-weight: 700; font-size: 13px; margin-left: 4px; }
+.aip-s597f6764.aip-s597f6764.aip-s597f6764 { color: #ef4444; font-weight: 700; font-size: 13px; margin-left: 4px; }
+.aip-s9b2bb129.aip-s9b2bb129.aip-s9b2bb129 { color: var(--text-muted); flex-shrink: 0; transition: transform 0.15s; }
+.aip-se0a78fdc.aip-se0a78fdc.aip-se0a78fdc { font-family: monospace; font-size: 13px; line-height: 1.6; overflow: auto; max-height: 400px; }
+.aip-s29ba997c.aip-s29ba997c.aip-s29ba997c { padding: 16px; color: var(--text-muted); text-align: center; }
+.aip-sd5df350b.aip-sd5df350b.aip-sd5df350b { padding: 1px 14px 1px 28px; position: relative; white-space: pre; overflow-x: auto; }
+.aip-s8646b4eb.aip-s8646b4eb.aip-s8646b4eb { position: absolute; left: 8px; user-select: none; }
+.aip-sc813dbcc.aip-sc813dbcc.aip-sc813dbcc { border-radius: 3px; }
+.aip-sf251a2ec.aip-sf251a2ec.aip-sf251a2ec { display: flex; align-items: center; gap: 14px; padding: 4px 14px; background: var(--background-secondary); color: var(--text-muted); font-size: 12px; font-family: var(--font-interface); border-top: 1px solid var(--background-modifier-border); border-bottom: 1px solid var(--background-modifier-border); }
+.aip-s70acceb4.aip-s70acceb4.aip-s70acceb4 { cursor: pointer; color: var(--text-accent); font-weight: 600; }
+.aip-s951f9d7.aip-s951f9d7.aip-s951f9d7 { margin: 0 0 12px; }
+.aip-s1745c43a.aip-s1745c43a.aip-s1745c43a { min-height: 220px; font-family: var(--font-monospace); }
+.aip-s76d5f3e0.aip-s76d5f3e0.aip-s76d5f3e0 { color: var(--text-error); font-size: 13px; min-height: 18px; margin-top: 8px; }
+.aip-sa497a967.aip-sa497a967.aip-sa497a967 { min-height: 36px; }
+.aip-se7d4f866.aip-se7d4f866.aip-se7d4f866 { margin: 0 0 12px; font-size: 16px; font-weight: 600; color: var(--text-normal); }
+.aip-s3501cd0.aip-s3501cd0.aip-s3501cd0 { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); }
+.aip-s95c6bc90.aip-s95c6bc90.aip-s95c6bc90 { width: 100%; padding: 8px 10px; font-size: 14px; border: 1px solid var(--background-modifier-border); border-radius: 4px; background: var(--background-primary); color: var(--text-normal); box-sizing: border-box; margin-bottom: 16px; display: block; }
+.aip-s9c1f08ee.aip-s9c1f08ee.aip-s9c1f08ee { display: flex; justify-content: flex-end; gap: 8px; }
+.aip-s43b23472.aip-s43b23472.aip-s43b23472 { padding: 7px 16px; border-radius: 4px; border: 1px solid var(--background-modifier-border); background: transparent; color: var(--text-normal); cursor: pointer; font-size: 14px; }
+.aip-sdf2d6bdd.aip-sdf2d6bdd.aip-sdf2d6bdd { padding: 7px 20px; border-radius: 4px; border: none; background: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; font-size: 14px; font-weight: 600; }
+.aip-sed98abff.aip-sed98abff.aip-sed98abff { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: var(--text-normal); }
+.aip-s242b7705.aip-s242b7705.aip-s242b7705 { margin: 0 0 12px; font-size: 12px; color: var(--text-muted); }
+.aip-sd8a52ba4.aip-sd8a52ba4.aip-sd8a52ba4 { width: 100%; min-height: 140px; padding: 10px; font-size: 14px; line-height: 1.5; border: 1px solid var(--background-modifier-border); border-radius: 4px; background: var(--background-primary); color: var(--text-normal); box-sizing: border-box; margin-bottom: 12px; resize: vertical; font-family: inherit; }
+.aip-s50fbb219.aip-s50fbb219.aip-s50fbb219 { margin-bottom: 16px; }
+.aip-s4ea23117.aip-s4ea23117.aip-s4ea23117 { display: flex; flex-wrap: wrap; gap: 6px; }
+.aip-sfc8acfff.aip-sfc8acfff.aip-sfc8acfff { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 6px; font-size: 12px; color: var(--text-normal); max-width: 220px; }
+.aip-s72ed884.aip-s72ed884.aip-s72ed884 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aip-se96b1b73.aip-se96b1b73.aip-se96b1b73 { border: none; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 12px; line-height: 1; padding: 0 0 0 2px; }
+.aip-sb55b840f.aip-sb55b840f.aip-sb55b840f { width: 100%; min-height: 160px; max-height: 50vh; padding: 10px; font-size: 14px; line-height: 1.5; border: 1px solid var(--background-modifier-border); border-radius: 4px; background: var(--background-primary); color: var(--text-normal); box-sizing: border-box; margin-bottom: 12px; resize: vertical; font-family: inherit; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+.aip-s4e41bed8.aip-s4e41bed8.aip-s4e41bed8 { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.aip-s68bfe1b3.aip-s68bfe1b3.aip-s68bfe1b3 { color: var(--text-error); flex-shrink: 0; }
+.aip-s4951b574.aip-s4951b574.aip-s4951b574 { margin: 0; font-size: 16px; font-weight: 600; }
+.aip-s47a97ad7.aip-s47a97ad7.aip-s47a97ad7 { margin: 0 0 20px; font-size: 14px; color: var(--text-normal); line-height: 1.5; }
+.aip-s3df12465.aip-s3df12465.aip-s3df12465 { padding: 7px 20px; border-radius: 4px; border: none; color: var(--text-on-accent); cursor: pointer; font-size: 14px; font-weight: 600; }
+.aip-s917701f4.aip-s917701f4.aip-s917701f4 { text-align: center; margin: 0 0 16px 0; font-size: 18px; font-weight: 600; }
+.aip-s23e80944.aip-s23e80944.aip-s23e80944 { display: flex; gap: 8px; margin-bottom: 14px; }
+.aip-sc2f61c13.aip-sc2f61c13.aip-sc2f61c13 { flex: 1; padding: 8px 0; border-radius: 6px; border: 1px solid var(--background-modifier-border); cursor: pointer; font-size: 14px; font-weight: 600; transition: background 0.15s; }
+.aip-s3d87f904.aip-s3d87f904.aip-s3d87f904 { align-items: center; gap: 6px; margin-bottom: 12px; }
+.aip-seecd5709.aip-seecd5709.aip-seecd5709 { font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
+.aip-s4e78c5f9.aip-s4e78c5f9.aip-s4e78c5f9 { display: flex; flex: 1; border-radius: 6px; overflow: hidden; border: 1px solid var(--background-modifier-border); }
+.aip-sef44fdd9.aip-sef44fdd9.aip-sef44fdd9 { flex: 1; padding: 5px 4px; border: none; border-right: 1px solid var(--background-modifier-border); cursor: pointer; font-size: 11px; transition: background 0.12s; }
+.aip-s45d9a5d8.aip-s45d9a5d8.aip-s45d9a5d8 { width: 100%; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); font-size: 14px; margin-bottom: 12px; }
+.aip-seac6c7e0.aip-seac6c7e0.aip-seac6c7e0 { max-height: 280px; overflow-y: auto; border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 8px; background-color: var(--background-secondary); margin-bottom: 14px; }
+.aip-s95d2a56f.aip-s95d2a56f.aip-s95d2a56f { margin-bottom: 14px; }
+.aip-s234ef9df.aip-s234ef9df.aip-s234ef9df { color: var(--text-muted); font-size: 12px; text-align: center; margin: 8px 0; }
+.aip-s30d3bce4.aip-s30d3bce4.aip-s30d3bce4 { max-height: 180px; overflow-y: auto; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-secondary); padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+.aip-s62fd8c88.aip-s62fd8c88.aip-s62fd8c88 { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; transition: background 0.1s; }
+.aip-s1915e455.aip-s1915e455.aip-s1915e455 { width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1px solid var(--background-modifier-border); flex-shrink: 0; background: var(--background-primary); }
+.aip-sddfb4a8a.aip-sddfb4a8a.aip-sddfb4a8a { flex: 1; min-width: 0; }
+.aip-sa3ce1fdf.aip-sa3ce1fdf.aip-sa3ce1fdf { font-size: 13px; font-weight: 500; color: var(--text-normal); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aip-sbcb29e65.aip-sbcb29e65.aip-sbcb29e65 { font-size: 11px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aip-sd31629f.aip-sd31629f.aip-sd31629f { font-size: 11px; color: var(--interactive-accent); font-weight: 600; flex-shrink: 0; }
+.aip-s3453d052.aip-s3453d052.aip-s3453d052 { padding: 3px 10px; border-radius: 5px; border: 1px solid var(--interactive-accent); background: transparent; color: var(--interactive-accent); font-size: 12px; cursor: pointer; font-weight: 600; flex-shrink: 0; white-space: nowrap; }
+.aip-s1670c5c1.aip-s1670c5c1.aip-s1670c5c1 { border: 2px dashed var(--interactive-accent); border-radius: 10px; padding: 20px; text-align: center; cursor: pointer; margin-bottom: 12px; transition: background 0.15s; }
+.aip-s71404bbb.aip-s71404bbb.aip-s71404bbb { display: flex; justify-content: center; margin-bottom: 6px; opacity: 0.7; }
+.aip-se23b5555.aip-se23b5555.aip-se23b5555 { margin: 0 0 4px; color: var(--text-normal); font-size: 14px; font-weight: 600; }
+.aip-s94c0dd22.aip-s94c0dd22.aip-s94c0dd22 { margin: 0; color: var(--text-muted); font-size: 12px; }
+.aip-s12a59c06.aip-s12a59c06.aip-s12a59c06 { display: none; }
+.aip-sd02f232d.aip-sd02f232d.aip-sd02f232d { margin-bottom: 12px; }
+.aip-s467f2841.aip-s467f2841.aip-s467f2841 { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.aip-s49ce525c.aip-s49ce525c.aip-s49ce525c { display: inline-flex; opacity: 0.7; flex-shrink: 0; }
+.aip-s3d12bfca.aip-s3d12bfca.aip-s3d12bfca { font-size: 13px; font-weight: 600; color: var(--text-muted); flex: 1; }
+.aip-s1e4fcc02.aip-s1e4fcc02.aip-s1e4fcc02 { padding: 5px 10px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); font-size: 12px; width: 150px; }
+.aip-s6ea441bb.aip-s6ea441bb.aip-s6ea441bb { font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px; }
+.aip-s2cba37a1.aip-s2cba37a1.aip-s2cba37a1 { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 10px; max-height: 160px; overflow-y: auto; border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 10px; background: var(--background-secondary); }
+.aip-s73fd618.aip-s73fd618.aip-s73fd618 { position: relative; border-radius: 6px; overflow: hidden; border: 1px solid var(--background-modifier-border); background: var(--background-primary); }
+.aip-sf15eee40.aip-sf15eee40.aip-sf15eee40 { width: 100%; height: 70px; object-fit: cover; display: block; }
+.aip-s485fc97a.aip-s485fc97a.aip-s485fc97a { margin: 0; padding: 3px 4px; font-size: 10px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aip-sd4356df.aip-sd4356df.aip-sd4356df { position: absolute; top: 3px; right: 3px; background: rgba(0,0,0,0.55); color: #fff; border: none; border-radius: 50%; width: 18px; height: 18px; cursor: pointer; font-size: 10px; display: flex; align-items: center; justify-content: center; line-height: 1; }
+.aip-sef55362d.aip-sef55362d.aip-sef55362d { display: flex; justify-content: center; gap: 12px; margin-top: 16px; }
+.aip-s6c752104.aip-s6c752104.aip-s6c752104 { padding: 10px 24px; border-radius: 8px; border: none; background-color: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; font-size: 14px; font-weight: 600; min-width: 140px; }
+.aip-s465a5be.aip-s465a5be.aip-s465a5be { padding: 10px 24px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: transparent; color: var(--text-normal); cursor: pointer; font-size: 14px; min-width: 140px; }
+.aip-s738981aa.aip-s738981aa.aip-s738981aa { display: flex; align-items: center; padding: 10px 12px; border-radius: 6px; margin-bottom: 6px; background-color: var(--background-primary); border: 1px solid var(--background-modifier-border); cursor: pointer; }
+.aip-sc64cbc5e.aip-sc64cbc5e.aip-sc64cbc5e { margin-right: 12px; flex-shrink: 0; }
+.aip-sdd49706.aip-sdd49706.aip-sdd49706 { width: 18px; height: 18px; cursor: pointer; }
+.aip-scace22ad.aip-scace22ad.aip-scace22ad { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.aip-sf457d4c4.aip-sf457d4c4.aip-sf457d4c4 { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aip-s16b5b9b8.aip-s16b5b9b8.aip-s16b5b9b8 { font-size: 10px; padding: 1px 5px; border-radius: 4px; flex-shrink: 0; letter-spacing: 0.03em; }
+.aip-s3811f9c8.aip-s3811f9c8.aip-s3811f9c8 { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aip-sdfd7379c.aip-sdfd7379c.aip-sdfd7379c { font-weight: 600; font-size: 14px; color: var(--text-normal); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aip-sffc751b2.aip-sffc751b2.aip-sffc751b2 { text-align: center; padding: 40px 20px; color: var(--text-muted); font-size: 14px; }
+.aip-sdc325746.aip-sdc325746.aip-sdc325746 { width: 36px; height: 36px; border-radius: 50%; border: none; color: var(--text-on-accent); font-size: 18px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; justify-content: center; }
+.aip-s71f001af.aip-s71f001af.aip-s71f001af { display: flex; justify-content: flex-start; align-items: center; height: 36px; width: 100%; gap: 8px; }
+.aip-se1f2d8ea.aip-se1f2d8ea.aip-se1f2d8ea { font-size: 11px; padding: 4px 8px; border-radius: 12px; border: 1px solid var(--background-modifier-border); align-items: center; justify-content: center; gap: 4px; min-width: 70px; height: 24px; }
+.aip-sbe47ec81.aip-sbe47ec81.aip-sbe47ec81 { display: flex; }
+.aip-sc3e5955e.aip-sc3e5955e.aip-sc3e5955e { font-size: 1em; margin-top: 5px; font-weight: 500; }
+.aip-s2b6a960.aip-s2b6a960.aip-s2b6a960 { flex: 1; }
+.aip-sa8c77c62.aip-sa8c77c62.aip-sa8c77c62 { flex: 1; overflow-y: auto; padding: 16px; border-radius: 8px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); margin: 4px 0; display: flex; flex-direction: column; }
+.aip-sf3c1aa3c.aip-sf3c1aa3c.aip-sf3c1aa3c { position: relative; width: 100%; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--background-modifier-border); }
+.aip-sf1a29ba9.aip-sf1a29ba9.aip-sf1a29ba9 { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; align-items: center; gap: 4px; padding: 2px 2px; width: fit-content; max-width: 75%; box-sizing: border-box; z-index: 9; background: var(--background-secondary); }
+.aip-sef65192d.aip-sef65192d.aip-sef65192d { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.aip-sc86457b7.aip-sc86457b7.aip-sc86457b7 { position: absolute; right: -10px; top: 4px; align-items: center; background: none; font-size: 10px; z-index: 99; width: auto; }
+.aip-s386e29b0.aip-s386e29b0.aip-s386e29b0 { background: none; border-radius: 4px; font-size: 16px; cursor: pointer; color: var(--text-muted); margin-left: auto; }
+.aip-se812be00.aip-se812be00.aip-se812be00 { width: 100%; resize: vertical; padding: 12px; padding-bottom: 60px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); font-size: 15px; min-height: 120px; max-height: 300px; line-height: 1.5; }
+.aip-s15befd9a.aip-s15befd9a.aip-s15befd9a { bottom: 15px; right: 55px; }
+.aip-sc74cf401.aip-sc74cf401.aip-sc74cf401 { bottom: 18px; right: 95px; font-size: 11px; width: 48px; height: 28px; box-shadow: none; }
+.aip-sd73a50f7.aip-sd73a50f7.aip-sd73a50f7 { font-size: 12px; flex-shrink: 0; color: var(--text-muted); margin-right: 2px; }
+.aip-s1af318ff.aip-s1af318ff.aip-s1af318ff { display: inline-flex; align-items: center; gap: 3px; padding: 0px 5px 0px 7px; border-radius: 4px; border: 1px solid var(--background-modifier-border); background: var(--background-primary); font-size: 12px; line-height: 20px; color: var(--text-normal); max-width: 180px; white-space: nowrap; }
+.aip-sfd01640c.aip-sfd01640c.aip-sfd01640c { overflow: hidden; text-overflow: ellipsis; }
+.aip-s1d162cc2.aip-s1d162cc2.aip-s1d162cc2 { background: none; border: none; cursor: pointer; padding: 0; font-size: 12px; line-height: 1; flex-shrink: 0; margin-left: 1px; }
+.aip-s91ab0933.aip-s91ab0933.aip-s91ab0933 { bottom: 15px; }
+.aip-s52da5b7f.aip-s52da5b7f.aip-s52da5b7f { margin-left: 8px; font-size: 11px; color: var(--text-muted); }
+.aip-s853caecb.aip-s853caecb.aip-s853caecb { margin-right: 4px; animation: spin 1s linear infinite; }
+.aip-s96c91399.aip-s96c91399.aip-s96c91399 { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; border-bottom: 1px solid var(--background-modifier-border); flex-shrink: 0; }
+.aip-se117d942.aip-se117d942.aip-se117d942 { font-weight: 700; font-size: 14px; }
+.aip-s47384bc8.aip-s47384bc8.aip-s47384bc8 { background: transparent; border: none; cursor: pointer; padding: 4px; border-radius: 4px; color: var(--text-muted); }
+.aip-s7690d2a6.aip-s7690d2a6.aip-s7690d2a6 { flex: 1; overflow-y: auto; padding: 8px 6px; }
+.aip-se7ce82be.aip-se7ce82be.aip-se7ce82be { text-align: center; padding: 24px 12px; color: var(--text-muted); font-size: 13px; }
+.aip-sfbd726b0.aip-sfbd726b0.aip-sfbd726b0 { display: flex; align-items: center; padding: 9px 8px; margin-bottom: 3px; cursor: pointer; }
+.aip-sb89830a6.aip-sb89830a6.aip-sb89830a6 { transition: background 0.15s; }
+.aip-s5602c4c6.aip-s5602c4c6.aip-s5602c4c6 { background: transparent; border: none; cursor: pointer; padding: 2px 4px; border-radius: 4px; color: var(--text-muted); flex-shrink: 0; margin-right: 6px; display: flex; align-items: center; }
+.aip-s49508e05.aip-s49508e05.aip-s49508e05 { flex: 1; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aip-s4e639e36.aip-s4e639e36.aip-s4e639e36 { font-size: 11px; color: var(--text-faint); margin-left: 6px; flex-shrink: 0; }
+.aip-sfe0f0db2.aip-sfe0f0db2.aip-sfe0f0db2 { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 5px; cursor: pointer; font-size: 13px; transition: background 0.1s; }
+.aip-sdc7a3353.aip-sdc7a3353.aip-sdc7a3353 { display: flex; align-items: center; gap: 12px; }
+.aip-s62a43c2a.aip-s62a43c2a.aip-s62a43c2a { padding: 2px 10px; height: auto; font-size: 0.85em; cursor: pointer; }
+.aip-sc6522131.aip-sc6522131.aip-sc6522131 { height: 1px; background: var(--background-modifier-border); margin: 4px 0; }
+.aip-sa7a17712.aip-sa7a17712.aip-sa7a17712 { margin-left: 10px; padding: 2px 8px; font-size: 0.8em; height: auto; cursor: pointer; }
+.aip-s65153c25.aip-s65153c25.aip-s65153c25 { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 5px; cursor: pointer; font-size: 13px; color: var(--text-normal); transition: background 0.1s; }
+.aip-sa4d9d459.aip-sa4d9d459.aip-sa4d9d459 { padding: 12px 16px; border-radius: 12px 12px 12px 4px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); line-height: 1.5; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+.aip-s866345a6.aip-s866345a6.aip-s866345a6 { margin-top: 10px; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); cursor: pointer; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.aip-sc64773a0.aip-sc64773a0.aip-sc64773a0 { margin-bottom: 16px; max-width: 88%; }
+.aip-s31a91ec5.aip-s31a91ec5.aip-s31a91ec5 { padding: 12px 16px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
+.aip-sd7d54a50.aip-sd7d54a50.aip-sd7d54a50 { word-break: break-word; }
+.aip-s8a25c591.aip-s8a25c591.aip-s8a25c591 { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; align-items: center; gap: 4px; margin-top: 6px; padding: 4px 2px; border-top: 1px solid var(--background-modifier-border); width: 100%; box-sizing: border-box; }
+.aip-sde92e80d.aip-sde92e80d.aip-sde92e80d { font-size: 12.4px; flex-shrink: 0; color: var(--text-muted); margin-right: 2px; }
+.aip-sc4c2d0bc.aip-sc4c2d0bc.aip-sc4c2d0bc { display: inline-flex; align-items: center; flex-shrink: 0; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--background-modifier-border); background: none; font-size: 12.4px; color: var(--text-normal); max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aip-s44e7e106.aip-s44e7e106.aip-s44e7e106 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; padding-top: 4px; border-top: 1px dashed var(--background-modifier-border); color: var(--text-muted); font-size: 12px; }
+.aip-s3f7d931.aip-s3f7d931.aip-s3f7d931 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+.aip-s668919e6.aip-s668919e6.aip-s668919e6 { min-height: 28px; display: inline-flex; align-items: center; }
+.aip-se083fcae.aip-se083fcae.aip-se083fcae { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; color: var(--text-muted); font-size: 12px; }
+.aip-sb03c49b6.aip-sb03c49b6.aip-sb03c49b6 { display: flex; align-items: center; gap: 2px; margin-top: 2px; color: var(--text-muted); font-size: 12px; user-select: none; }
+.aip-scbacdb7a.aip-scbacdb7a.aip-scbacdb7a { min-width: 40px; min-height: 36px; padding: 0; font-size: 18px; line-height: 1; border: none; background: transparent; color: inherit; box-shadow: none; }
+.aip-sa60a7eb5.aip-sa60a7eb5.aip-sa60a7eb5 { font-variant-numeric: tabular-nums; min-width: 28px; text-align: center; }
+.aip-sd6c58dab.aip-sd6c58dab.aip-sd6c58dab { padding: 12px 16px; border-radius: 12px 12px 12px 4px; background: var(--background-secondary); font-size: 14px; font-style: italic; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.aip-sbd77f2f2.aip-sbd77f2f2.aip-sbd77f2f2 { flex-shrink: 0; padding: 4px 12px; font-size: 12px; font-style: normal; border-radius: 5px; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); cursor: pointer; }
+.aip-s8dad8c04.aip-s8dad8c04.aip-s8dad8c04 { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+.aip-s3b4b316b.aip-s3b4b316b.aip-s3b4b316b { display: block; font-weight: 600; margin-bottom: 6px; }
+.aip-s38275a45.aip-s38275a45.aip-s38275a45 { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; }
+.aip-s3e5b5ad0.aip-s3e5b5ad0.aip-s3e5b5ad0 { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); font-family: monospace; font-size: 13px; resize: vertical; margin-bottom: 20px; }
+.aip-s87842f3f.aip-s87842f3f.aip-s87842f3f { display: flex; gap: 16px; margin-bottom: 16px; }
+.aip-sd43a7b94.aip-sd43a7b94.aip-sd43a7b94 { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.aip-se7100c27.aip-se7100c27.aip-se7100c27 { width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); font-size: 13px; }
+.aip-s938d2865.aip-s938d2865.aip-s938d2865 { width: 100%; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); font-size: 13px; font-family: monospace; }
+.aip-sc109ecfc.aip-sc109ecfc.aip-sc109ecfc { font-size: 11px; color: var(--text-muted); margin-top: 5px; }
+.aip-sa3a1d754.aip-sa3a1d754.aip-sa3a1d754 { display: flex; gap: 16px; margin-bottom: 20px; }
+.aip-sa928b23.aip-sa928b23.aip-sa928b23 { background: var(--background-secondary); border-radius: 8px; padding: 16px; border: 1px solid var(--background-modifier-border); margin-bottom: 20px; }
+.aip-s945f38a0.aip-s945f38a0.aip-s945f38a0 { font-weight: 600; margin-bottom: 10px; }
+.aip-sc02c8d3a.aip-sc02c8d3a.aip-sc02c8d3a { width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); margin-bottom: 10px; }
+.aip-s2ce9c96a.aip-s2ce9c96a.aip-s2ce9c96a { font-size: 14px; min-height: 32px; }
+.aip-s762651.aip-s762651.aip-s762651 { padding: 7px 16px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; font-size: 13px; }
+.aip-s417908ef.aip-s417908ef.aip-s417908ef { margin-right: 6px; display: inline-flex; vertical-align: middle; }
+.aip-s30d23abb.aip-s30d23abb.aip-s30d23abb { padding: 7px 16px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); cursor: pointer; font-size: 13px; margin-right: 10px; }
+.aip-sb9079d93.aip-sb9079d93.aip-sb9079d93 { display: flex; justify-content: flex-end; gap: 10px; }
+.aip-s2cd68d6.aip-s2cd68d6.aip-s2cd68d6 { padding: 7px 20px; border-radius: 6px; border: none; background: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; font-weight: 600; font-size: 13px; }
+.aip-s4cb04ffb.aip-s4cb04ffb.aip-s4cb04ffb { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--background-modifier-border); padding-bottom: 10px; flex-wrap: wrap; }
+.aip-se480c315.aip-se480c315.aip-se480c315 { margin-right: 6px; display: inline-flex; }
+.aip-sf556fa09.aip-sf556fa09.aip-sf556fa09 { padding: 10px 16px; border: none; background: transparent; color: var(--text-muted); cursor: pointer; border-radius: 6px; font-size: 14px; display: flex; align-items: center; }
+.aip-sea56ff8a.aip-sea56ff8a.aip-sea56ff8a { padding-right: 10px; margin-bottom: 20px; }
+.aip-s61b5fc4e.aip-s61b5fc4e.aip-s61b5fc4e { background: var(--background-secondary); border-radius: 8px; padding: 20px; margin-bottom: 20px; border: 1px solid var(--background-modifier-border); }
+.aip-s61841f17.aip-s61841f17.aip-s61841f17 { display: flex; align-items: center; }
+.aip-s913ec51f.aip-s913ec51f.aip-s913ec51f { margin-right: 8px; }
+.aip-sd16c59b3.aip-sd16c59b3.aip-sd16c59b3 { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+.aip-s5f8df685.aip-s5f8df685.aip-s5f8df685 { vertical-align: middle; }
+.aip-se1531a37.aip-se1531a37.aip-se1531a37 { flex: 1; min-width: 120px; padding: 12px; border-radius: 8px; color: var(--text-normal); cursor: pointer; font-size: 14px; font-weight: 600; }
+.aip-s57bd3956.aip-s57bd3956.aip-s57bd3956 { width: 100%; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); font-size: 14px; font-family: monospace; }
+.aip-s3ee33b37.aip-s3ee33b37.aip-s3ee33b37 { font-size: 13px; color: var(--text-muted); margin-top: 0; }
+.aip-sde8ef8b3.aip-sde8ef8b3.aip-sde8ef8b3 { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; }
+.aip-s7c3e49dd.aip-s7c3e49dd.aip-s7c3e49dd { border-radius: 50%; padding: 0; font-weight: 600; line-height: 1; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; cursor: pointer; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); }
+.aip-sca5caa77.aip-sca5caa77.aip-sca5caa77 { font-size: 13px; color: var(--text-muted); white-space: pre-wrap; padding: 10px 12px; margin-bottom: 12px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-primary); }
+.aip-sf0f51fd6.aip-sf0f51fd6.aip-sf0f51fd6 { width: 100%; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); box-sizing: border-box; }
+.aip-scb4b9e1e.aip-scb4b9e1e.aip-scb4b9e1e { font-size: 13px; margin: 8px 0; }
+.aip-s9b21dbea.aip-s9b21dbea.aip-s9b21dbea { width: 100%; padding: 8px; margin-top: 6px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); }
+.aip-sba1d00e0.aip-sba1d00e0.aip-sba1d00e0 { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px; }
+.aip-s24f21023.aip-s24f21023.aip-s24f21023 { min-height: 36px; padding: 4px 14px; cursor: pointer; border-radius: 4px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); }
+.aip-sca363e43.aip-sca363e43.aip-sca363e43 { font-size: 13px; margin-bottom: 4px; word-break: break-word; }
+.aip-sff3b3c9e.aip-sff3b3c9e.aip-sff3b3c9e { font-size: 12px; color: var(--text-muted); margin: 0; }
+.aip-sd879d6f0.aip-sd879d6f0.aip-sd879d6f0 { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.aip-s7e5da2f5.aip-s7e5da2f5.aip-s7e5da2f5 { font-size: 12px; padding: 2px 8px; cursor: pointer; border-radius: 4px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-muted); }
+.aip-s7a51ceb.aip-s7a51ceb.aip-s7a51ceb { font-size: 12px; color: var(--text-muted); margin-top: 0; margin-bottom: 6px; }
+.aip-s3d9e962d.aip-s3d9e962d.aip-s3d9e962d { width: 100%; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); font-size: 13px; font-family: var(--font-monospace); resize: vertical; box-sizing: border-box; }
+.aip-s56890b27.aip-s56890b27.aip-s56890b27 { font-size: 12px; color: var(--text-muted); margin-bottom: 16px; margin-top: -4px; }
+.aip-sd9316806.aip-sd9316806.aip-sd9316806 { background: var(--background-primary); border-radius: 8px; padding: 12px; margin-top: 16px; border: 1px solid var(--background-modifier-border); font-size: 12px; color: var(--text-muted); }
+.aip-s9370faba.aip-s9370faba.aip-s9370faba { margin-bottom: 4px; }
+.aip-s9cf3fa90.aip-s9cf3fa90.aip-s9cf3fa90 { width: 100%; padding: 10px 14px; margin-top: 6px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); font-size: 14px; font-family: monospace; box-sizing: border-box; }
+.aip-sb181904c.aip-sb181904c.aip-sb181904c { font-size: 12px; color: var(--text-muted); margin-bottom: 0; }
+.aip-sf07ac614.aip-sf07ac614.aip-sf07ac614 { margin-bottom: 4px; margin-top: 12px; }
+.aip-sc9bd113b.aip-sc9bd113b.aip-sc9bd113b { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--background-modifier-border); }
+.aip-sb1af387d.aip-sb1af387d.aip-sb1af387d { display: flex; justify-content: space-between; align-items: center; }
+.aip-sf83b711b.aip-sf83b711b.aip-sf83b711b { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+.aip-s51989dc4.aip-s51989dc4.aip-s51989dc4 { font-size: 12px; }
+.aip-sdfda42c8.aip-sdfda42c8.aip-sdfda42c8 { width: 34px; height: 18px; border-radius: 9px; position: relative; transition: background 0.2s; flex-shrink: 0; }
+.aip-s4391f36.aip-s4391f36.aip-s4391f36 { position: absolute; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left 0.2s; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
+.aip-s8fb07241.aip-s8fb07241.aip-s8fb07241 { font-size: 12px; color: var(--text-muted); margin-top: 8px; margin-bottom: 0; }
+.aip-sddf5577f.aip-sddf5577f.aip-sddf5577f { width: 100%; padding: 10px 14px; margin-top: 6px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); font-size: 13px; font-family: monospace; box-sizing: border-box; }
+.aip-s4fdaef59.aip-s4fdaef59.aip-s4fdaef59 { margin-top: 20px; padding: 16px; background: var(--background-primary); border-radius: 8px; border: 1px solid var(--background-modifier-border); }
+.aip-sab00d7b6.aip-sab00d7b6.aip-sab00d7b6 { margin-bottom: 15px; }
+.aip-s6fdd54ad.aip-s6fdd54ad.aip-s6fdd54ad { font-weight: 600; margin-bottom: 6px; }
+.aip-s6c23d4a1.aip-s6c23d4a1.aip-s6c23d4a1 { width: 100%; padding: 8px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); }
+.aip-s59d2421c.aip-s59d2421c.aip-s59d2421c { width: 100%; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); }
+.aip-seb77a873.aip-seb77a873.aip-seb77a873 { font-weight: 600; margin-bottom: 4px; }
+.aip-s6a83cb6b.aip-s6a83cb6b.aip-s6a83cb6b { font-size: 12px; color: var(--text-muted); margin-bottom: 12px; }
+.aip-sbd183472.aip-sbd183472.aip-sbd183472 { width: 100%; height: 120px; padding: 10px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); font-family: var(--font-monospace); font-size: 13px; resize: vertical; }
+.aip-se808d797.aip-se808d797.aip-se808d797 { font-weight: 600; margin-bottom: 8px; }
+.aip-s80362396.aip-s80362396.aip-s80362396 { width: 100%; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); font-size: 14px; margin-bottom: 10px; }
+.aip-s98e095ab.aip-s98e095ab.aip-s98e095ab { padding: 8px 16px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; font-size: 13px; margin-right: 10px; }
+.aip-sf3d5488a.aip-sf3d5488a.aip-sf3d5488a { margin-top: 12px; padding: 12px; border-radius: 6px; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); font-size: 14px; min-height: 40px; }
+.aip-s953317a3.aip-s953317a3.aip-s953317a3 { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; padding: 12px; background: var(--background-primary); border-radius: 8px; border: 1px solid var(--background-modifier-border); }
+.aip-sb37d55e2.aip-sb37d55e2.aip-sb37d55e2 { display: flex; gap: 20px; }
+.aip-sf3c136e.aip-sf3c136e.aip-sf3c136e { font-size: 14px; }
+.aip-s7c38c9cb.aip-s7c38c9cb.aip-s7c38c9cb { margin-right: 4px; }
+.aip-s84b51dc0.aip-s84b51dc0.aip-s84b51dc0 { padding: 6px 12px; border-radius: 6px; border: none; background: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; font-size: 12px; display: flex; align-items: center; }
+.aip-s3ced8309.aip-s3ced8309.aip-s3ced8309 { max-height: 300px; overflow-y: auto; border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 8px; margin-bottom: 16px; background-color: var(--background-primary); }
+.aip-sfe7341c6.aip-sfe7341c6.aip-sfe7341c6 { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 6px; margin-bottom: 6px; }
+.aip-sc325298c.aip-sc325298c.aip-sc325298c { display: flex; gap: 6px; flex-shrink: 0; }
+.aip-s93d6e909.aip-s93d6e909.aip-s93d6e909 { margin-right: 4px; display: inline-flex; vertical-align: middle; }
+.aip-sa682425e.aip-sa682425e.aip-sa682425e { padding: 4px 8px; border-radius: 4px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); cursor: pointer; font-size: 11px; }
+.aip-s6005fbe4.aip-s6005fbe4.aip-s6005fbe4 { padding: 4px 8px; border-radius: 4px; border: 1px solid var(--text-error); background-color: rgba(var(--background-modifier-error-rgb), 0.1); color: var(--text-error); cursor: pointer; font-size: 11px; }
+.aip-sa2d9b05e.aip-sa2d9b05e.aip-sa2d9b05e { padding: 4px 8px; border-radius: 4px; border: 1px solid #2e7d32; background-color: rgba(46, 125, 50, 0.1); color: #2e7d32; cursor: pointer; font-size: 11px; }
+.aip-s4e3f4481.aip-s4e3f4481.aip-s4e3f4481 { display: flex; gap: 10px; margin-bottom: 16px; }
+.aip-s14a99774.aip-s14a99774.aip-s14a99774 { flex: 1; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); font-size: 14px; }
+.aip-s10903dea.aip-s10903dea.aip-s10903dea { padding: 10px 16px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--interactive-accent); color: var(--text-on-accent); cursor: pointer; font-size: 14px; }
+.aip-s11cb9425.aip-s11cb9425.aip-s11cb9425 { display: flex; gap: 10px; margin-top: 16px; }
+.aip-s137039ad.aip-s137039ad.aip-s137039ad { flex: 1; padding: 12px; border-radius: 8px; border: 1px solid var(--text-error); background-color: rgba(var(--background-modifier-error-rgb), 0.1); color: var(--text-error); cursor: pointer; font-size: 14px; }
+.aip-sd161c22f.aip-sd161c22f.aip-sd161c22f { flex: 1; padding: 12px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-secondary); color: var(--text-normal); cursor: pointer; font-size: 14px; }
+.aip-s95bc3d88.aip-s95bc3d88.aip-s95bc3d88 { display: flex; gap: 8px; margin-top: 10px; align-items: stretch; position: relative; }
+.aip-sc6a74ec8.aip-sc6a74ec8.aip-sc6a74ec8 { display: inline-flex; vertical-align: middle; margin-right: 5px; }
+.aip-s2e3ea01a.aip-s2e3ea01a.aip-s2e3ea01a { vertical-align: middle; font-size: 13px; font-weight: 600; }
+.aip-saec2af.aip-saec2af.aip-saec2af { font-size: 10px; vertical-align: middle; opacity: 0.7; }
+.aip-s746997be.aip-s746997be.aip-s746997be { position: fixed; z-index: 9999; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); padding: 14px 16px; min-width: 210px; display: flex; flex-direction: column; gap: 10px; }
+.aip-sc9f990ff.aip-sc9f990ff.aip-sc9f990ff { font-size: 11px; font-weight: 700; color: var(--text-muted); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 2px; }
+.aip-s7d8bf866.aip-s7d8bf866.aip-s7d8bf866 { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; cursor: pointer; transition: background 0.15s; }
+.aip-sc84f2dfc.aip-sc84f2dfc.aip-sc84f2dfc { width: 16px; height: 16px; accent-color: var(--interactive-accent); cursor: pointer; flex-shrink: 0; }
+.aip-s6662617f.aip-s6662617f.aip-s6662617f { display: inline-flex; flex-shrink: 0; }
+.aip-s75ef930.aip-s75ef930.aip-s75ef930 { font-size: 13px; font-weight: 500; flex: 1; }
+.aip-s791d2939.aip-s791d2939.aip-s791d2939 { flex: 1; padding: 12px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); cursor: pointer; font-size: 14px; }
+.aip-s5a1bb1f.aip-s5a1bb1f.aip-s5a1bb1f { width: 100%; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background-color: var(--background-primary); color: var(--text-normal); font-size: 14px; box-sizing: border-box; }
+.aip-s13a32aea.aip-s13a32aea.aip-s13a32aea { position: absolute; left: 0; right: 0; z-index: 50; max-height: 240px; overflow-y: auto; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 6px; box-shadow: 0 6px 20px rgba(0,0,0,0.2); box-sizing: border-box; }
+.aip-s12976d99.aip-s12976d99.aip-s12976d99 { color: var(--text-muted); font-weight: 400; }
+.aip-sa89f536d.aip-sa89f536d.aip-sa89f536d { padding: 8px 10px; border-radius: 5px; cursor: pointer; font-size: 13px; transition: background 0.1s; }
+.aip-sed5dd7d6.aip-sed5dd7d6.aip-sed5dd7d6 { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.aip-s92aabdd3.aip-s92aabdd3.aip-s92aabdd3 { font-size: 12px; padding: 4px 10px; cursor: pointer; }
+.aip-sa4696d3.aip-sa4696d3.aip-sa4696d3 { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 10px 14px; border-radius: 8px; background: var(--background-primary); color: var(--text-normal); font-size: 14px; box-sizing: border-box; user-select: none; transition: border-color 0.15s, opacity 0.15s; }
+.aip-s27047b4.aip-s27047b4.aip-s27047b4 { display: flex; color: var(--text-muted); }
+.aip-s7a6e02d0.aip-s7a6e02d0.aip-s7a6e02d0 { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+.aip-s78644bcf.aip-s78644bcf.aip-s78644bcf { position: fixed; z-index: 9999; max-height: 260px; overflow-y: auto; box-sizing: border-box; padding: 6px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,0.2); }
+.aip-se16be720.aip-se16be720.aip-se16be720 { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 5px; cursor: pointer; font-size: 13px; transition: background 0.1s; }
+.aip-sbed6f02c.aip-sbed6f02c.aip-sbed6f02c { margin-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+.aip-sa40129ef.aip-sa40129ef.aip-sa40129ef { font-size: 13px; padding: 4px 0; }
+.aip-s8a80878f.aip-s8a80878f.aip-s8a80878f { font-weight: 600; color: var(--interactive-accent); }
+.aip-s5e07b633.aip-s5e07b633.aip-s5e07b633 { width: 100%; height: 6px; border-radius: 3px; background: var(--background-modifier-border); }
+.aip-s2a47d3d1.aip-s2a47d3d1.aip-s2a47d3d1 { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 16px; cursor: pointer; }
+.aip-se99feaf4.aip-se99feaf4.aip-se99feaf4 { cursor: pointer; flex: 1; }
+.aip-se57cc6b.aip-se57cc6b.aip-se57cc6b { width: 42px; height: 22px; border-radius: 11px; position: relative; transition: background-color 0.2s ease; flex-shrink: 0; }
+.aip-sccc2e24e.aip-sccc2e24e.aip-sccc2e24e { width: 16px; height: 16px; border-radius: 50%; background-color: var(--text-on-accent, #ffffff); position: absolute; top: 3px; transition: left 0.2s ease; }
+.aip-sd8214a8d.aip-sd8214a8d.aip-sd8214a8d { margin-bottom: 16px; background: var(--background-primary); display: flex; justify-content: space-between; align-items: center; }
+.aip-saa072acf.aip-saa072acf.aip-saa072acf { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; background: var(--background-primary); }
+.aip-s7698c5bf.aip-s7698c5bf.aip-s7698c5bf { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.aip-sd08db4ef.aip-sd08db4ef.aip-sd08db4ef { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: var(--interactive-accent); color: var(--text-on-accent); font-weight: 600; }
+.aip-s4bc976f3.aip-s4bc976f3.aip-s4bc976f3 { margin-bottom: 10px; }
+.aip-s306f7259.aip-s306f7259.aip-s306f7259 { display: block; }
+.aip-saf5cb59c.aip-saf5cb59c.aip-saf5cb59c { font-size: 12px; color: var(--text-accent); }
+.aip-s112521d3.aip-s112521d3.aip-s112521d3 { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.aip-sf0725348.aip-sf0725348.aip-sf0725348 { width: 18px; height: 18px; display: flex; align-items: center; }
+.aip-sbaf8d6b1.aip-sbaf8d6b1.aip-sbaf8d6b1 { margin-top: 12px; text-align: right; }
+.aip-s22beabc3.aip-s22beabc3.aip-s22beabc3 { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--text-error); background: rgba(var(--background-modifier-error-rgb),0.1); color: var(--text-error); cursor: pointer; font-size: 13px; }
+.aip-s96b20dad.aip-s96b20dad.aip-s96b20dad { text-align: center; margin-top: 4px; }
+.aip-s92c98253.aip-s92c98253.aip-s92c98253 { padding: 8px 20px; border-radius: 8px; border: 1px solid var(--interactive-accent); background: transparent; color: var(--interactive-accent); cursor: pointer; font-size: 14px; font-weight: 600; }
+.aip-sefb0bb8e.aip-sefb0bb8e.aip-sefb0bb8e { border-top: 1px solid var(--background-modifier-border); margin: 4px 0; }
+.aip-sa8663b42.aip-sa8663b42.aip-sa8663b42 { position: relative; width: 100%; }
+.aip-s913dd9e8.aip-s913dd9e8.aip-s913dd9e8 { width: 100%; }
+.aip-s419113cc.aip-s419113cc.aip-s419113cc { padding: 20px; padding-right: 80px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); font-size: 14px; resize: none; box-sizing: border-box; }
+.aip-s8aff47e4.aip-s8aff47e4.aip-s8aff47e4 { position: absolute; right: 12px; bottom: 24px; width: 32px; height: 32px; border-radius: 50%; border: none; background: var(--interactive-accent); color: var(--text-on-accent); display: flex; align-items: center; justify-content: center; font-size: 18px; padding: 0; z-index: 2; box-shadow: 0 2px 4px rgba(0,0,0,0.2); transition: transform 0.2s; }
+.aip-sef2e4672.aip-sef2e4672.aip-sef2e4672 { padding: 12px; background: var(--background-secondary); border-radius: 8px; min-height: 60px; border: 1px solid var(--background-modifier-border); font-size: 14px; line-height: 1.6; position: relative; }
+.aip-s9b144211.aip-s9b144211.aip-s9b144211 { display: flex; flex-direction: column; gap: 14px; padding: 14px; background: var(--background-secondary); border-radius: 10px; border: 1px solid var(--background-modifier-border); position: relative; }
+.aip-s3e63e27.aip-s3e63e27.aip-s3e63e27 { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--background-modifier-border); }
+.aip-s138a78d6.aip-s138a78d6.aip-s138a78d6 { background-color: var(--interactive-normal); max-width: 50%; font-size: 13px; padding: 8px 12px; border-radius: 14px; word-break: break-word; white-space: pre-wrap; }
+.aip-s63f2e16.aip-s63f2e16.aip-s63f2e16 { color: var(--text-muted); font-style: italic; font-size: 13px; }
+.aip-s508dc65e.aip-s508dc65e.aip-s508dc65e { font-size: 14px; line-height: 1.6; }
+.aip-sf6740a4a.aip-sf6740a4a.aip-sf6740a4a { color: var(--text-muted); font-size: 13px; }
+.aip-sfca017c.aip-sfca017c.aip-sfca017c { display: flex; align-items: center; gap: 8px; }
+.aip-s3e66e5f0.aip-s3e66e5f0.aip-s3e66e5f0 { color: var(--text-error); font-size: 12px; }
+.aip-sb43b4ae1.aip-sb43b4ae1.aip-sb43b4ae1 { font-size: 11px; padding: 2px 8px; border-radius: 4px; border: 1px solid var(--background-modifier-border); background: var(--background-primary); cursor: pointer; }
+.aip-s7e130c11.aip-s7e130c11.aip-s7e130c11 { padding: 12px; padding-right: 48px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); font-size: 14px; resize: vertical; box-sizing: border-box; }
+.aip-s5b1236a3.aip-s5b1236a3.aip-s5b1236a3 { position: absolute; right: 12px; bottom: 30%; width: 32px; height: 32px; border-radius: 50%; border: none; background: var(--interactive-accent); color: var(--text-on-accent); display: flex; align-items: center; justify-content: center; font-size: 18px; padding: 0; z-index: 2; box-shadow: 0 2px 4px rgba(0,0,0,0.2); }
+.aip-s6482204c.aip-s6482204c.aip-s6482204c { padding: 4px 2px 0; text-align: left; color: var(--text-muted); font-size: 12px; }
+.aip-sf2ec1dba.aip-sf2ec1dba.aip-sf2ec1dba { display: flex; justify-content: space-between; align-items: center; padding: 8px; background: var(--background-secondary); border-radius: 6px; margin-bottom: 8px; }
+.aip-s44fee0c6.aip-s44fee0c6.aip-s44fee0c6 { position: absolute; top: 45%; transform: translateY(-50%); width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; padding: 0; z-index: 2; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+.aip-sc59069de.aip-sc59069de.aip-sc59069de { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); font-size: 14px; resize: vertical; }
+.aip-s291edcee.aip-s291edcee.aip-s291edcee { margin-top: 8px; padding: 8px 16px; border-radius: 6px; background: var(--interactive-accent); color: var(--text-on-accent); border: none; }
+.aip-sd295914.aip-sd295914.aip-sd295914 { padding: 16px; background: var(--background-secondary); border-radius: 8px; min-height: 100px; position: relative; }
+.aip-s96bf5a16.aip-s96bf5a16.aip-s96bf5a16 { padding: 8px; margin-top: 4px; border-radius: 4px; background: rgba(var(--background-modifier-error-rgb), 0.1); color: var(--text-error); border: 1px solid var(--text-error); font-size: 12px; }
+.aip-s4b08055c.aip-s4b08055c.aip-s4b08055c { padding: 12px; margin-top: 8px; border-radius: 6px; background: rgba(var(--background-modifier-error-rgb), 0.1); color: var(--text-error); border: 1px solid var(--text-error); font-size: 13px; }
+.aip-s75514b7c.aip-s75514b7c.aip-s75514b7c { padding: 12px; text-align: center; color: var(--text-muted); background: var(--background-secondary); border-radius: 6px; margin-top: 8px; font-size: 14px; font-style: italic; }
+.aip-s3b98360b.aip-s3b98360b.aip-s3b98360b { padding: 8px; margin: 8px 0; border-radius: 4px; background: rgba(var(--background-modifier-error-rgb), 0.1); color: var(--text-error); border: 1px solid var(--text-error); }
+.aip-s9819349c.aip-s9819349c.aip-s9819349c { padding: 12px; color: var(--text-error); background: rgba(var(--background-modifier-error-rgb), 0.1); border-radius: 8px; }
+.aip-s1c6bc072.aip-s1c6bc072.aip-s1c6bc072 { margin-top: 8px; }
+`;
+
+/**
+ * One rule per property that code sets at run time through aipSet(). The value lives in a custom property on the
+ * element (--aip-p-<property>), so any value works, fixed or computed. The class is repeated five times so it
+ * ranks like the inline style it replaces, above ordinary theme rules and the generated rules above.
+ * Shorthands come before their longhands, so a longhand set on top of a shorthand still wins.
+ * The aip-pi- rules are the same for values that were set with the 'important' priority.
+ */
+const AIP_VALUE_CSS = `
+.aip-p-gap.aip-p-gap.aip-p-gap.aip-p-gap.aip-p-gap { gap: var(--aip-p-gap); }
+.aip-p-top.aip-p-top.aip-p-top.aip-p-top.aip-p-top { top: var(--aip-p-top); }
+.aip-p-flex.aip-p-flex.aip-p-flex.aip-p-flex.aip-p-flex { flex: var(--aip-p-flex); }
+.aip-p-left.aip-p-left.aip-p-left.aip-p-left.aip-p-left { left: var(--aip-p-left); }
+.aip-p-color.aip-p-color.aip-p-color.aip-p-color.aip-p-color { color: var(--aip-p-color); }
+.aip-p-right.aip-p-right.aip-p-right.aip-p-right.aip-p-right { right: var(--aip-p-right); }
+.aip-p-width.aip-p-width.aip-p-width.aip-p-width.aip-p-width { width: var(--aip-p-width); }
+.aip-p-bottom.aip-p-bottom.aip-p-bottom.aip-p-bottom.aip-p-bottom { bottom: var(--aip-p-bottom); }
+.aip-p-cursor.aip-p-cursor.aip-p-cursor.aip-p-cursor.aip-p-cursor { cursor: var(--aip-p-cursor); }
+.aip-p-height.aip-p-height.aip-p-height.aip-p-height.aip-p-height { height: var(--aip-p-height); }
+.aip-p-margin.aip-p-margin.aip-p-margin.aip-p-margin.aip-p-margin { margin: var(--aip-p-margin); }
+.aip-p-display.aip-p-display.aip-p-display.aip-p-display.aip-p-display { display: var(--aip-p-display); }
+.aip-p-opacity.aip-p-opacity.aip-p-opacity.aip-p-opacity.aip-p-opacity { opacity: var(--aip-p-opacity); }
+.aip-p-outline.aip-p-outline.aip-p-outline.aip-p-outline.aip-p-outline { outline: var(--aip-p-outline); }
+.aip-p-padding.aip-p-padding.aip-p-padding.aip-p-padding.aip-p-padding { padding: var(--aip-p-padding); }
+.aip-p-z-index.aip-p-z-index.aip-p-z-index.aip-p-z-index.aip-p-z-index { z-index: var(--aip-p-z-index); }
+.aip-p-overflow.aip-p-overflow.aip-p-overflow.aip-p-overflow.aip-p-overflow { overflow: var(--aip-p-overflow); }
+.aip-p-position.aip-p-position.aip-p-position.aip-p-position.aip-p-position { position: var(--aip-p-position); }
+.aip-p-animation.aip-p-animation.aip-p-animation.aip-p-animation.aip-p-animation { animation: var(--aip-p-animation); }
+.aip-p-direction.aip-p-direction.aip-p-direction.aip-p-direction.aip-p-direction { direction: var(--aip-p-direction); }
+.aip-p-flex-wrap.aip-p-flex-wrap.aip-p-flex-wrap.aip-p-flex-wrap.aip-p-flex-wrap { flex-wrap: var(--aip-p-flex-wrap); }
+.aip-p-font-size.aip-p-font-size.aip-p-font-size.aip-p-font-size.aip-p-font-size { font-size: var(--aip-p-font-size); }
+.aip-p-max-width.aip-p-max-width.aip-p-max-width.aip-p-max-width.aip-p-max-width { max-width: var(--aip-p-max-width); }
+.aip-p-min-width.aip-p-min-width.aip-p-min-width.aip-p-min-width.aip-p-min-width { min-width: var(--aip-p-min-width); }
+.aip-p-transform.aip-p-transform.aip-p-transform.aip-p-transform.aip-p-transform { transform: var(--aip-p-transform); }
+.aip-p-align-self.aip-p-align-self.aip-p-align-self.aip-p-align-self.aip-p-align-self { align-self: var(--aip-p-align-self); }
+.aip-p-background.aip-p-background.aip-p-background.aip-p-background.aip-p-background { background: var(--aip-p-background); }
+.aip-p-box-shadow.aip-p-box-shadow.aip-p-box-shadow.aip-p-box-shadow.aip-p-box-shadow { box-shadow: var(--aip-p-box-shadow); }
+.aip-p-box-sizing.aip-p-box-sizing.aip-p-box-sizing.aip-p-box-sizing.aip-p-box-sizing { box-sizing: var(--aip-p-box-sizing); }
+.aip-p-margin-top.aip-p-margin-top.aip-p-margin-top.aip-p-margin-top.aip-p-margin-top { margin-top: var(--aip-p-margin-top); }
+.aip-p-max-height.aip-p-max-height.aip-p-max-height.aip-p-max-height.aip-p-max-height { max-height: var(--aip-p-max-height); }
+.aip-p-min-height.aip-p-min-height.aip-p-min-height.aip-p-min-height.aip-p-min-height { min-height: var(--aip-p-min-height); }
+.aip-p-overflow-y.aip-p-overflow-y.aip-p-overflow-y.aip-p-overflow-y.aip-p-overflow-y { overflow-y: var(--aip-p-overflow-y); }
+.aip-p-text-align.aip-p-text-align.aip-p-text-align.aip-p-text-align.aip-p-text-align { text-align: var(--aip-p-text-align); }
+.aip-p-transition.aip-p-transition.aip-p-transition.aip-p-transition.aip-p-transition { transition: var(--aip-p-transition); }
+.aip-p-visibility.aip-p-visibility.aip-p-visibility.aip-p-visibility.aip-p-visibility { visibility: var(--aip-p-visibility); }
+.aip-p-word-break.aip-p-word-break.aip-p-word-break.aip-p-word-break.aip-p-word-break { word-break: var(--aip-p-word-break); }
+.aip-p-align-items.aip-p-align-items.aip-p-align-items.aip-p-align-items.aip-p-align-items { align-items: var(--aip-p-align-items); }
+.aip-p-flex-shrink.aip-p-flex-shrink.aip-p-flex-shrink.aip-p-flex-shrink.aip-p-flex-shrink { flex-shrink: var(--aip-p-flex-shrink); }
+.aip-p-font-family.aip-p-font-family.aip-p-font-family.aip-p-font-family.aip-p-font-family { font-family: var(--aip-p-font-family); }
+.aip-p-font-weight.aip-p-font-weight.aip-p-font-weight.aip-p-font-weight.aip-p-font-weight { font-weight: var(--aip-p-font-weight); }
+.aip-p-line-height.aip-p-line-height.aip-p-line-height.aip-p-line-height.aip-p-line-height { line-height: var(--aip-p-line-height); }
+.aip-p-padding-top.aip-p-padding-top.aip-p-padding-top.aip-p-padding-top.aip-p-padding-top { padding-top: var(--aip-p-padding-top); }
+.aip-p-user-select.aip-p-user-select.aip-p-user-select.aip-p-user-select.aip-p-user-select { user-select: var(--aip-p-user-select); }
+.aip-p-white-space.aip-p-white-space.aip-p-white-space.aip-p-white-space.aip-p-white-space { white-space: var(--aip-p-white-space); }
+.aip-p-margin-right.aip-p-margin-right.aip-p-margin-right.aip-p-margin-right.aip-p-margin-right { margin-right: var(--aip-p-margin-right); }
+.aip-p-padding-left.aip-p-padding-left.aip-p-padding-left.aip-p-padding-left.aip-p-padding-left { padding-left: var(--aip-p-padding-left); }
+.aip-p-unicode-bidi.aip-p-unicode-bidi.aip-p-unicode-bidi.aip-p-unicode-bidi.aip-p-unicode-bidi { unicode-bidi: var(--aip-p-unicode-bidi); }
+.aip-p-border-bottom.aip-p-border-bottom.aip-p-border-bottom.aip-p-border-bottom.aip-p-border-bottom { border-bottom: var(--aip-p-border-bottom); }
+.aip-p-border-radius.aip-p-border-radius.aip-p-border-radius.aip-p-border-radius.aip-p-border-radius { border-radius: var(--aip-p-border-radius); }
+.aip-p-margin-bottom.aip-p-margin-bottom.aip-p-margin-bottom.aip-p-margin-bottom.aip-p-margin-bottom { margin-bottom: var(--aip-p-margin-bottom); }
+.aip-p-padding-right.aip-p-padding-right.aip-p-padding-right.aip-p-padding-right.aip-p-padding-right { padding-right: var(--aip-p-padding-right); }
+.aip-p-text-overflow.aip-p-text-overflow.aip-p-text-overflow.aip-p-text-overflow.aip-p-text-overflow { text-overflow: var(--aip-p-text-overflow); }
+.aip-p-flex-direction.aip-p-flex-direction.aip-p-flex-direction.aip-p-flex-direction.aip-p-flex-direction { flex-direction: var(--aip-p-flex-direction); }
+.aip-p-outline-offset.aip-p-outline-offset.aip-p-outline-offset.aip-p-outline-offset.aip-p-outline-offset { outline-offset: var(--aip-p-outline-offset); }
+.aip-p-padding-bottom.aip-p-padding-bottom.aip-p-padding-bottom.aip-p-padding-bottom.aip-p-padding-bottom { padding-bottom: var(--aip-p-padding-bottom); }
+.aip-p-pointer-events.aip-p-pointer-events.aip-p-pointer-events.aip-p-pointer-events.aip-p-pointer-events { pointer-events: var(--aip-p-pointer-events); }
+.aip-p-backdrop-filter.aip-p-backdrop-filter.aip-p-backdrop-filter.aip-p-backdrop-filter.aip-p-backdrop-filter { backdrop-filter: var(--aip-p-backdrop-filter); }
+.aip-p-justify-content.aip-p-justify-content.aip-p-justify-content.aip-p-justify-content.aip-p-justify-content { justify-content: var(--aip-p-justify-content); }
+.aip-p-background-color.aip-p-background-color.aip-p-background-color.aip-p-background-color.aip-p-background-color { background-color: var(--aip-p-background-color); }
+.aip-p-webkit-user-select.aip-p-webkit-user-select.aip-p-webkit-user-select.aip-p-webkit-user-select.aip-p-webkit-user-select { -webkit-user-select: var(--aip-p-webkit-user-select); }
+.aip-pi-padding.aip-pi-padding.aip-pi-padding.aip-pi-padding.aip-pi-padding { padding: var(--aip-p-padding) !important; }
+.aip-pi-box-sizing.aip-pi-box-sizing.aip-pi-box-sizing.aip-pi-box-sizing.aip-pi-box-sizing { box-sizing: var(--aip-p-box-sizing) !important; }
+.aip-pi-line-height.aip-pi-line-height.aip-pi-line-height.aip-pi-line-height.aip-pi-line-height { line-height: var(--aip-p-line-height) !important; }
+.aip-pi-padding-top.aip-pi-padding-top.aip-pi-padding-top.aip-pi-padding-top.aip-pi-padding-top { padding-top: var(--aip-p-padding-top) !important; }
+.aip-pi-padding-left.aip-pi-padding-left.aip-pi-padding-left.aip-pi-padding-left.aip-pi-padding-left { padding-left: var(--aip-p-padding-left) !important; }
+.aip-pi-padding-right.aip-pi-padding-right.aip-pi-padding-right.aip-pi-padding-right.aip-pi-padding-right { padding-right: var(--aip-p-padding-right) !important; }
+.aip-pi-padding-bottom.aip-pi-padding-bottom.aip-pi-padding-bottom.aip-pi-padding-bottom.aip-pi-padding-bottom { padding-bottom: var(--aip-p-padding-bottom) !important; }
+`;
+
+/** Sets one style property through a class and a custom property ('' or null clears it). */
+function aipSet(el, prop, value, important) {
+  const k = prop.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+  el.classList.remove('aip-p-' + k, 'aip-pi-' + k);
+  if (value === '' || value === null || value === undefined) {
+    el.style.removeProperty('--aip-p-' + k);
+  } else {
+    el.classList.add((important ? 'aip-pi-' : 'aip-p-') + k);
+    el.style.setProperty('--aip-p-' + k, String(value));
+  }
+}
+
+/** What aipSet last stored for a property ('' if none): the same answer reading the inline style gave. */
+function aipGet(el, prop) {
+  return el.style.getPropertyValue('--aip-p-' + prop.replace(/[A-Z]/g, c => '-' + c.toLowerCase())) || '';
+}
+
+/** Adds the design stylesheet once. Returns the element (or null when there is no document). */
+function installDesignCss(doc) {
+  if (!doc || !doc.head) return null;
+  let el = doc.getElementById(DESIGN_CSS_ID);
+  if (!el) {
+    el = doc.createElement('style');
+    el.id = DESIGN_CSS_ID;
+    el.textContent = DESIGN_CSS + GENERATED_CSS + AIP_VALUE_CSS;
+    doc.head.appendChild(el);
+  }
+  return el;
+}
+
+function removeDesignCss(doc) {
+  const el = doc && doc.getElementById && doc.getElementById(DESIGN_CSS_ID);
+  if (el) el.remove();
+}
+
+/** A settings row with a label, so each setting is built the same way: returns the row element. */
+function aipRow(parent, labelText) {
+  const row = parent.createDiv({ cls: 'ai-settings-row aip-row' });
+  row.createEl('label', { text: labelText, cls: 'aip-label' });
+  return row;
+}
+
+/** A dropdown inside `row`. options: [{value,text}]. onChange gets the chosen value. Returns the <select>. */
+function aipSelect(row, options, current, onChange) {
+  const sel = row.createEl('select', { cls: 'aip-select' });
+  options.forEach(o => {
+    const opt = sel.createEl('option', { value: o.value, text: o.text });
+    if (o.value === current) opt.selected = true;
+  });
+  if (onChange) sel.addEventListener('change', (e) => onChange(e.target.value));
+  return sel;
+}
+
+/** A number box inside `row`, clamped to [min,max] with a fallback when empty or not a number. */
+function aipNumber(row, { min, max, value, fallback }, onChange) {
+  const input = row.createEl('input', { cls: 'aip-input aip-input-num' });
+  input.type = 'number';
+  input.min = String(min);
+  input.max = String(max);
+  input.value = String(value);
+  input.addEventListener('change', (e) => {
+    const n = Math.min(max, Math.max(min, Math.floor(Number(e.target.value)) || fallback));
+    e.target.value = String(n);
+    onChange(n);
+  });
+  return input;
+}
+
+// ==================== SUPPORT: DIAGNOSTICS (PDR 6.6) ====================
+
+/** Where "Report an issue" sends people. Fill in the repository's issues URL; empty means copy-only. */
+const ISSUE_URL = '';
+
+/** Removes anything that looks like a credential from free text. */
+function redactText(text) {
+  return String(text)
+    .replace(/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{8,}/g, '[redacted]')
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}/g, '[redacted]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, 'Bearer [redacted]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}/g, '[redacted]')
+    .replace(/\b(api[_-]?key|token|secret|password|authorization)(["']?\s*[:=]\s*["']?)[^\s"',;}]{6,}/gi, '$1$2[redacted]')
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi, '$1[redacted]@');
+}
+
+/** A copy of the settings that is safe to share: secret fields are dropped, URLs lose credentials and queries. */
+function redactSettings(settings) {
+  const SECRET_NAME = /(key|token|secret|password|authorization|credential|cookie)/i;
+  const walk = (v, depth) => {
+    if (depth > 6) return '[deep]';
+    if (Array.isArray(v)) return v.slice(0, 50).map(x => walk(x, depth + 1));
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const [k, x] of Object.entries(v)) out[k] = SECRET_NAME.test(k) && x ? '[redacted]' : walk(x, depth + 1);
+      return out;
+    }
+    if (typeof v === 'string') {
+      let t = v;
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) { try { const u = new URL(t); t = u.origin + u.pathname.replace(/\/+$/, ''); } catch (_) { /* keep */ } }
+      t = redactText(t);
+      return t.length > 300 ? t.slice(0, 300) + ` … [${v.length} chars]` : t;
+    }
+    return v;
+  };
+  return walk(settings || {}, 0);
+}
+
+/** Fixed-size log kept in memory: the newest `max` lines. */
+class RingLog {
+  constructor(max = 200) { this.max = max; this.lines = []; }
+  add(msg) {
+    const stamp = new Date().toISOString();
+    this.lines.push(`${stamp} ${redactText(String(msg)).replace(/\s+/g, ' ').slice(0, 500)}`);
+    if (this.lines.length > this.max) this.lines.splice(0, this.lines.length - this.max);
+  }
+  tail(n = this.max) { return this.lines.slice(-n); }
+  clear() { this.lines = []; }
+}
+
+/** Shows the diagnostics text so the person sees exactly what would be shared, with Copy and (if configured) an issue link. */
+class DiagnosticsModal extends Modal {
+  constructor(app, text, issueUrl, opts = {}) {
+    super(app);
+    this.text = text;
+    this.issueUrl = issueUrl || '';
+    this.title = opts.title || 'Report an issue';
+    this.intro = opts.intro || 'This is everything that would be shared. API keys and tokens are removed. Check it, then copy it into your report.';
+  }
+  async copy() {
+    try {
+      await navigator.clipboard.writeText(this.text);
+      return true;
+    } catch (_) {
+      try {
+        const ta = this._ta;
+        ta.select();
+        return !!document.execCommand('copy');
+      } catch (__) { return false; }
+    }
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl('h2', { text: this.title });
+    contentEl.createEl('p', { text: this.intro, cls: 'aip-muted' });
+    const ta = contentEl.createEl('textarea', { cls: 'aip-textarea aip-mono' });
+    this._ta = ta;
+    ta.value = this.text;
+    ta.readOnly = true;
+    ta.rows = 14;
+    ta.setAttribute('aria-label', 'Diagnostics report');
+    const row = contentEl.createDiv({ cls: 'aip-modal-actions' });
+    const copyBtn = row.createEl('button', { text: 'Copy', cls: 'aip-btn mod-cta' });
+    copyBtn.addEventListener('click', async () => { new Notice((await this.copy()) ? 'Copied.' : 'Could not copy. Select the text and copy it by hand.'); });
+    if (typeof copyBtn.focus === 'function') copyBtn.focus();
+    if (this.issueUrl) {
+      const open = row.createEl('button', { text: 'Open issue page', cls: 'aip-btn' });
+      open.addEventListener('click', async () => { await this.copy(); window.open(this.issueUrl); });
+    }
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+// ==================== CONVERSATION FILE NAMES + AUTOSAVE (PDR 6.8) ====================
+
+/** Makes text safe as a note name on every platform (and as a [[link]]): no path/link characters, no reserved names, trimmed. */
+function sanitizeNoteName(name, fallback = 'Conversation') {
+  let n = String(name == null ? '' : name)
+    .replace(/[\u0000-\u001f]/g, '')
+    .replace(/[\\/:*?"<>|#^\[\]]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')
+    .replace(/[. ]+$/, '');
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(n)) n = '_' + n;
+  if (n.length > 120) n = n.slice(0, 120).trim().replace(/[. ]+$/, '');
+  return n || fallback;
+}
+
+/** Fills a name template such as "{date} {title}". The date is when the conversation was created, so the name stays stable. */
+function formatConversationName(template, session, now = new Date()) {
+  const when = new Date((session && session.createdAt) || now);
+  const pad = (n) => String(n).padStart(2, '0');
+  const v = {
+    date: `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`,
+    time: `${pad(when.getHours())}-${pad(when.getMinutes())}`,
+    year: String(when.getFullYear()),
+    month: pad(when.getMonth() + 1),
+    day: pad(when.getDate()),
+    title: (session && session.name) || 'Conversation',
+    id: String((session && session.id) || '').slice(0, 8)
+  };
+  const tpl = (template && String(template).trim()) || '{title}';
+  return sanitizeNoteName(tpl.replace(/\{(date|time|year|month|day|title|id)\}/g, (_, k) => v[k]));
+}
+
+/** Cheap content hash (FNV-1a) used to notice that someone edited an autosaved note. */
+function textHash(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16) + ':' + str.length;
+}
+
+// ==================== PASTE AND DROP INTO THE CHAT (PDR 6.2) ====================
+
+const CHAT_FILE_LIMITS = { maxFiles: 10, maxImageBytes: 10 * 1024 * 1024, maxTextBytes: 200 * 1024, maxDocBytes: 30 * 1024 * 1024 };
+const CHAT_IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+const CHAT_TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt', 'csv', 'tsv', 'json', 'yaml', 'yml', 'xml', 'html', 'htm', 'css', 'js', 'ts', 'jsx', 'tsx', 'py', 'java', 'c', 'h', 'cpp', 'cs', 'go', 'rs', 'rb', 'php', 'sh', 'sql', 'toml', 'ini', 'log', 'canvas', 'base']);
+
+/**
+ * Sorts files from a paste or drop into images, text files and skipped ones (with the reason), applying
+ * the size and count limits. Pasted screenshots are all called "image.png", so unnamed images get a
+ * unique, dated name.
+ * @param {{name?:string,type?:string,size?:number}[]} files
+ */
+function planChatFiles(files, now = new Date()) {
+  const images = [], texts = [], docs = [], skipped = [];
+  const stamp = now.toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  let pasted = 0;
+  const list = Array.from(files || []);
+  list.forEach((f, i) => {
+    const rawName = String((f && f.name) || '').trim();
+    const ext = (rawName.includes('.') ? rawName.split('.').pop() : '').toLowerCase();
+    const type = String((f && f.type) || '').toLowerCase();
+    const label = rawName || 'file';
+    if (i >= CHAT_FILE_LIMITS.maxFiles) { skipped.push({ name: label, reason: `more than ${CHAT_FILE_LIMITS.maxFiles} files at once` }); return; }
+    const imageType = type.startsWith('image/') ? type : CHAT_IMAGE_TYPES[ext];
+    if (imageType) {
+      if (!Object.values(CHAT_IMAGE_TYPES).includes(imageType)) { skipped.push({ name: label, reason: 'image type not supported (use PNG, JPG, GIF or WebP)' }); return; }
+      if ((f.size || 0) > CHAT_FILE_LIMITS.maxImageBytes) { skipped.push({ name: label, reason: 'image is larger than 10 MB' }); return; }
+      const generic = !rawName || /^image\.(png|jpe?g|gif|webp)$/i.test(rawName);
+      pasted++;
+      const extOut = Object.keys(CHAT_IMAGE_TYPES).find(k => CHAT_IMAGE_TYPES[k] === imageType && k !== 'jpg') || 'png';
+      images.push({ file: f, name: generic ? `pasted-image-${stamp}-${pasted}.${extOut}` : rawName, mimeType: imageType });
+      return;
+    }
+    if (CHAT_TEXT_EXTENSIONS.has(ext) || type.startsWith('text/') || type === 'application/json') {
+      if ((f.size || 0) > CHAT_FILE_LIMITS.maxTextBytes) { skipped.push({ name: label, reason: 'text file is larger than 200 KB' }); return; }
+      texts.push({ file: f, name: rawName || 'pasted.txt' });
+      return;
+    }
+    if (BINARY_READABLE.has(ext)) {
+      if ((f.size || 0) > CHAT_FILE_LIMITS.maxDocBytes) { skipped.push({ name: label, reason: 'document is larger than 30 MB' }); return; }
+      docs.push({ file: f, name: rawName, ext });
+      return;
+    }
+    skipped.push({ name: label, reason: 'this file type cannot be read yet' });
+  });
+  return { images, texts, docs, skipped };
+}
+
+/**
+ * Reads the planned files and hands each to `deps.push` as a chat attachment, in the same shape the Attach
+ * button uses. Returns what was added and skipped so the caller can say so in one notice.
+ * deps: { readDataUrl(file), readText(file), imagesAllowed:boolean, push(att), existingNames:Set }
+ */
+async function ingestChatFiles(files, deps) {
+  const plan = planChatFiles(files, deps.now);
+  const added = [], skipped = [...plan.skipped];
+  for (const im of plan.images) {
+    if (!deps.imagesAllowed) { skipped.push({ name: im.name, reason: 'the current model cannot read images' }); continue; }
+    if (deps.existingNames && deps.existingNames.has(im.name)) { skipped.push({ name: im.name, reason: 'already attached' }); continue; }
+    try {
+      const dataUrl = await deps.readDataUrl(im.file);
+      deps.push({ name: im.name, dataUrl, mimeType: im.mimeType, isImage: true });
+      added.push(im.name);
+    } catch (_) { skipped.push({ name: im.name, reason: 'could not be read' }); }
+  }
+  for (const dc of plan.docs || []) {
+    if (deps.existingNames && deps.existingNames.has(dc.name)) { skipped.push({ name: dc.name, reason: 'already attached' }); continue; }
+    try {
+      const buf = await deps.readBuffer(dc.file);
+      const content = await extractBinaryText(dc.ext, buf, { loadPdf: deps.loadPdf });
+      deps.push({ name: dc.name, path: null, content, metadata: null, scope: 'full', isImage: false, mention: true });
+      added.push(dc.name);
+    } catch (e) { skipped.push({ name: dc.name, reason: String((e && e.message) || 'could not be read') }); }
+  }
+  for (const tx of plan.texts) {
+    if (deps.existingNames && deps.existingNames.has(tx.name)) { skipped.push({ name: tx.name, reason: 'already attached' }); continue; }
+    try {
+      let content = await deps.readText(tx.file);
+      const ext = tx.name.includes('.') ? tx.name.split('.').pop().toLowerCase() : '';
+      if (ext === 'canvas' || ext === 'base') {
+        const readable = readableFileText(ext, content, typeof parseYaml === 'function' ? parseYaml : null);
+        if (readable) content = readable;
+      }
+      deps.push({ name: tx.name, path: null, content, metadata: null, scope: 'full', isImage: false, mention: true });
+      added.push(tx.name);
+    } catch (_) { skipped.push({ name: tx.name, reason: 'could not be read' }); }
+  }
+  return { added, skipped };
+}
+
+/** One sentence for the notice after a paste or drop. */
+function summarizeChatIngest(r) {
+  const parts = [];
+  if (r.added.length) parts.push(`Added ${r.added.length} file${r.added.length === 1 ? '' : 's'}`);
+  if (r.skipped.length) {
+    const first = r.skipped.slice(0, 2).map(x => `${x.name} (${x.reason})`).join(', ');
+    parts.push(`skipped ${r.skipped.length}: ${first}${r.skipped.length > 2 ? ' …' : ''}`);
+  }
+  return parts.length ? parts.join('; ') + '.' : '';
+}
+
+// ==================== VAULT SEARCH AND RELEVANT NOTES (PDR 6.1) ====================
+
+const VAULT_INDEX_VERSION = 1;
+const VAULT_BODY_MAX_BYTES = 600000;      // bigger notes are indexed by title, path and tags only
+const VAULT_FILES_PER_TICK = 25;          // notes read per slice, so indexing never freezes the app
+const VAULT_MAX_TERMS_PER_NOTE = 400;
+const VAULT_BOOST = { title: 4, path: 2, heading: 2.5, tag: 3, body: 1 };
+const VAULT_K1 = 1.2;
+const VAULT_B = 0.75;
+const VIEW_TYPE_RELEVANT_NOTES = 'ai-relevant-notes';
+
+/** Front matter tags, headings (with offsets in the body) and inline #tags of one note. Code fences are skipped. */
+function parseNoteStructure(text) {
+  const src = String(text || '');
+  const tags = new Set();
+  let body = src;
+  const fm = src.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  if (fm) {
+    body = src.slice(fm[0].length);
+    const block = fm[1];
+    const add = (t) => { const v = String(t).trim().replace(/^#/, '').replace(/^["']|["']$/g, ''); if (v) tags.add(v); };
+    const inline = block.match(/^tags:\s*\[(.*)\]\s*$/m);
+    const list = block.match(/^tags:\s*\r?\n((?:[ \t]*-[ \t]*.+\r?\n?)+)/m);
+    const scalar = block.match(/^tags:[ \t]*([^\[\r\n].*)$/m);
+    if (inline) inline[1].split(',').forEach(add);
+    else if (list) list[1].split(/\r?\n/).forEach(l => { const m = l.match(/^[ \t]*-[ \t]*(.+)$/); if (m) add(m[1]); });
+    else if (scalar) scalar[1].split(/[,\s]+/).forEach(add);
+  }
+  const headings = [];
+  let offset = 0, fence = false;
+  for (const line of body.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    else if (!fence) {
+      const h = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+      if (h) headings.push({ text: h[2].trim(), level: h[1].length, offset });
+      else for (const m of line.matchAll(/(?:^|\s)#([\p{L}\p{N}_\/-]*[\p{L}_][\p{L}\p{N}_\/-]*)/gu)) tags.add(m[1]);
+    }
+    offset += line.length + 1;
+  }
+  return { body, headings, tags: [...tags] };
+}
+
+/** The passage of a note that best matches the query words, with the heading it sits under. */
+function bestPassage(text, queryTokens, maxChars = 220) {
+  const st = parseNoteStructure(text);
+  const body = st.body;
+  const want = new Set(queryTokens);
+  let best = null;
+  let pos = 0;
+  for (const part of body.split(/\n\s*\n/)) {
+    const start = body.indexOf(part, pos);
+    pos = start + part.length;
+    const clean = part.trim();
+    if (!clean || /^#{1,6}\s/.test(clean) && clean.indexOf('\n') < 0) continue;
+    const toks = searchTokens(clean);
+    if (!toks.length) continue;
+    const seen = new Set(toks.filter(t => want.has(t)));
+    const hits = toks.reduce((n, t) => n + (want.has(t) ? 1 : 0), 0);
+    const score = seen.size * 3 + Math.min(hits, 6);
+    if (!best || score > best.score) best = { score, text: clean, start };
+  }
+  if (!best) return { snippet: '', heading: '' };
+  let heading = '';
+  for (const h of st.headings) { if (h.offset <= best.start) heading = h.text; else break; }
+  let snip = best.text.replace(/\s+/g, ' ');
+  if (snip.length > maxChars) {
+    const folded = foldSearchText(snip);
+    let at = -1;
+    for (const t of want) { const i = folded.indexOf(t.slice(0, Math.max(3, t.length - 1))); if (i >= 0 && (at < 0 || i < at)) at = i; }
+    const from = Math.max(0, Math.min(at < 0 ? 0 : at - 40, snip.length - maxChars));
+    snip = (from > 0 ? '… ' : '') + snip.slice(from, from + maxChars).trim() + (from + maxChars < snip.length ? ' …' : '');
+  }
+  return { snippet: snip, heading };
+}
+
+class VaultSearchIndex {
+  constructor(plugin) {
+    this.plugin = plugin;
+    this.docs = null;            // path -> { sig, title, tags, h, len, tf }
+    this._inv = null;            // term -> [docIndex, tf, ...] (flat), built on demand
+    this._paths = null;
+    this._stats = null;
+    this._dirty = false;
+    this._saveTimer = null;
+    this._refreshing = null;
+    this._touchTimer = null;
+    this.builtOnce = false;
+  }
+
+  get path() { return `${this.plugin.manifest.dir}/vault-index.json`; }
+
+  async _load() {
+    if (this.docs) return;
+    this.docs = new Map();
+    try {
+      const parsed = JSON.parse(await this.plugin.app.vault.adapter.read(this.path));
+      if (parsed && parsed.v === VAULT_INDEX_VERSION && parsed.docs) for (const [p, d] of Object.entries(parsed.docs)) this.docs.set(p, d);
+    } catch (_) { /* no index yet */ }
+  }
+
+  _scheduleSave() {
+    this._dirty = true;
+    if (this._saveTimer) return;
+    this._saveTimer = setTimeout(() => { this._saveTimer = null; this.flush().catch(() => {}); }, 5000);
+  }
+
+  async flush() {
+    if (!this._dirty || !this.docs) return;
+    this._dirty = false;
+    const obj = {};
+    for (const [p, d] of this.docs) obj[p] = d;
+    try { await this.plugin.app.vault.adapter.write(this.path, JSON.stringify({ v: VAULT_INDEX_VERSION, docs: obj })); } catch (_) { this._dirty = true; }
+  }
+
+  /** Folders left out of the index (the saved-conversations folder too, unless the user wants chats searched). */
+  _excluded() {
+    const s = this.plugin.settings;
+    const list = Array.isArray(s.vaultSearchExclude) ? s.vaultSearchExclude.slice() : [];
+    if (!s.vaultSearchIncludeChats) list.push(s.conversationsFolder || 'AI Conversations');
+    return list.map(f => String(f || '').trim().replace(/^\/+|\/+$/g, '')).filter(Boolean);
+  }
+
+  _included(path) {
+    return !this._excluded().some(f => path === f || path.startsWith(f + '/'));
+  }
+
+  _buildDoc(file, text) {
+    const tf = {};
+    const add = (t, w) => { for (const tok of searchTokens(t)) tf[tok] = (tf[tok] || 0) + w; };
+    const title = file.basename || String(file.path).split('/').pop().replace(/\.md$/i, '');
+    add(title, VAULT_BOOST.title);
+    add(String(file.path).replace(/\.md$/i, '').replace(/[\/_-]+/g, ' '), VAULT_BOOST.path);
+    let tags = [], h = [];
+    if (text !== null) {
+      const st = parseNoteStructure(text);
+      tags = st.tags;
+      h = st.headings.slice(0, 60).map(x => x.text);
+      st.headings.forEach(x => add(x.text, VAULT_BOOST.heading));
+      tags.forEach(t => add(t.replace(/[\/_-]+/g, ' '), VAULT_BOOST.tag));
+      add(st.body, VAULT_BOOST.body);
+    }
+    let entries = Object.entries(tf);
+    if (entries.length > VAULT_MAX_TERMS_PER_NOTE) {
+      entries.sort((a, b) => b[1] - a[1]);
+      entries = entries.slice(0, VAULT_MAX_TERMS_PER_NOTE);
+    }
+    let len = 0;
+    const out = {};
+    for (const [k, v] of entries) { out[k] = Math.round(v * 100) / 100; len += v; }
+    return { sig: `${file.stat.mtime}:${file.stat.size}`, title, tags, h, len: Math.round(len * 100) / 100, tf: out };
+  }
+
+  /** Reads new or changed notes (a slice at a time), forgets deleted ones. Concurrent calls share one run. */
+  refresh(opts = {}) {
+    if (this._refreshing) return this._refreshing;
+    this._refreshing = this._refresh(opts).finally(() => { this._refreshing = null; });
+    return this._refreshing;
+  }
+
+  async _refresh({ onProgress, force = false } = {}) {
+    await this._load();
+    const vault = this.plugin.app.vault;
+    const files = vault.getMarkdownFiles().filter(f => this._included(f.path));
+    const live = new Set(files.map(f => f.path));
+    for (const p of [...this.docs.keys()]) if (!live.has(p)) { this.docs.delete(p); this._invalidate(); }
+    const todo = files.filter(f => force || !this.docs.has(f.path) || this.docs.get(f.path).sig !== `${f.stat.mtime}:${f.stat.size}`);
+    let done = 0;
+    for (let i = 0; i < todo.length; i += VAULT_FILES_PER_TICK) {
+      for (const f of todo.slice(i, i + VAULT_FILES_PER_TICK)) {
+        let text = null;
+        if (f.stat.size <= VAULT_BODY_MAX_BYTES) { try { text = await vault.cachedRead(f); } catch (_) { continue; } }
+        this.docs.set(f.path, this._buildDoc(f, text));
+        done++;
+      }
+      this._invalidate();
+      if (onProgress) onProgress(Math.min(todo.length, i + VAULT_FILES_PER_TICK), todo.length);
+      if (todo.length > VAULT_FILES_PER_TICK) await new Promise(r => setTimeout(r, 0));
+    }
+    if (done || this._dirty) this._scheduleSave();
+    this.builtOnce = true;
+    return { indexed: done, total: files.length };
+  }
+
+  _invalidate() { this._inv = null; this._stats = null; this._paths = null; this._dirty = true; }
+
+  /** A note changed: refresh soon (after a pause), but only once an index exists. */
+  touch() {
+    if (!this.builtOnce) return;
+    clearTimeout(this._touchTimer);
+    this._touchTimer = setTimeout(() => { this.refresh().catch(() => {}); }, 4000);
+  }
+
+  async clear({ persisted = true } = {}) {
+    this.docs = new Map();
+    this._invalidate();
+    this.builtOnce = false;
+    if (persisted) { try { await this.plugin.app.vault.adapter.write(this.path, JSON.stringify({ v: VAULT_INDEX_VERSION, docs: {} })); } catch (_) { /* nothing to clear */ } }
+    this._dirty = false;
+  }
+
+  /** Drops the in-memory copy only (the file stays); the next search reloads it. */
+  dropMemory() { this.docs = null; this._invalidate(); this.builtOnce = false; }
+
+  stats() { return { notes: this.docs ? this.docs.size : 0 }; }
+
+  _ensure() {
+    if (this._inv) return;
+    const inv = new Map();
+    const paths = [...this.docs.keys()];
+    let total = 0;
+    paths.forEach((p, i) => {
+      const d = this.docs.get(p);
+      total += d.len;
+      for (const [t, w] of Object.entries(d.tf)) {
+        let a = inv.get(t);
+        if (!a) { a = []; inv.set(t, a); }
+        a.push(i, w);
+      }
+    });
+    this._inv = inv;
+    this._paths = paths;
+    this._stats = { N: paths.length, avgdl: paths.length ? total / paths.length : 1 };
+  }
+
+  _idf(df) { return Math.log(1 + (this._stats.N - df + 0.5) / (df + 0.5)); }
+
+  /**
+   * Ranked notes for a query: BM25 over weighted terms, with prefix matching for words not in the index
+   * and a bonus when every query word is in the title.
+   * @returns {{path, title, score, rel, tags}[]} rel is 0..1 against the best hit
+   */
+  search(query, { limit = 10, folder = '', tag = '', exclude = [] } = {}) {
+    if (!this.docs || !this.docs.size) return [];
+    this._ensure();
+    const toks = [...new Set(searchTokens(query))].slice(0, 12);
+    if (!toks.length) return [];
+    const scores = new Map();
+    const { avgdl } = this._stats;
+    const addTerm = (term, weight) => {
+      const post = this._inv.get(term);
+      if (!post) return;
+      const idf = this._idf(post.length / 2);
+      for (let k = 0; k < post.length; k += 2) {
+        const di = post[k], tf = post[k + 1];
+        const dl = this.docs.get(this._paths[di]).len;
+        const s = weight * idf * (tf * (VAULT_K1 + 1)) / (tf + VAULT_K1 * (1 - VAULT_B + VAULT_B * dl / avgdl));
+        scores.set(di, (scores.get(di) || 0) + s);
+      }
+    };
+    for (const tok of toks) {
+      if (this._inv.has(tok)) { addTerm(tok, 1); continue; }
+      if (tok.length < 3) continue;
+      let n = 0;
+      for (const term of this._inv.keys()) { if (term.startsWith(tok)) { addTerm(term, 0.5); if (++n >= 8) break; } }
+    }
+    const skip = new Set(exclude);
+    const f = String(folder || '').replace(/^\/+|\/+$/g, '');
+    const wantTag = String(tag || '').replace(/^#/, '').toLowerCase();
+    let rows = [];
+    for (const [di, score] of scores) {
+      const path = this._paths[di];
+      if (skip.has(path)) continue;
+      if (f && !(path === f || path.startsWith(f + '/'))) continue;
+      const d = this.docs.get(path);
+      if (wantTag && !d.tags.some(t => t.toLowerCase() === wantTag || t.toLowerCase().startsWith(wantTag + '/'))) continue;
+      const titleToks = new Set(searchTokens(d.title));
+      const all = toks.every(t => titleToks.has(t));
+      rows.push({ path, title: d.title, score: all ? score * 1.3 : score, tags: d.tags });
+    }
+    rows.sort((a, b) => b.score - a.score);
+    rows = rows.slice(0, limit);
+    const top = rows.length ? rows[0].score : 1;
+    rows.forEach(r => { r.rel = top > 0 ? r.score / top : 0; });
+    return rows;
+  }
+
+  /** The words that set one note apart from the rest (highest weight × rarity), for "similar notes". */
+  keyTerms(path, n = 12) {
+    const d = this.docs && this.docs.get(path);
+    if (!d) return [];
+    this._ensure();
+    return Object.entries(d.tf)
+      .map(([t, w]) => [t, w * this._idf((this._inv.get(t) || []).length / 2 || 1)])
+      .sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
+  }
+
+  /** Results with a passage and heading read from each of the top notes. */
+  async searchWithSnippets(query, opts = {}) {
+    await this._load();
+    const rows = this.search(query, opts);
+    const toks = searchTokens(query);
+    const vault = this.plugin.app.vault;
+    for (const r of rows) {
+      r.snippet = ''; r.heading = '';
+      try {
+        const f = vault.getAbstractFileByPath(r.path);
+        if (f) { const p = bestPassage(await vault.cachedRead(f), toks); r.snippet = p.snippet; r.heading = p.heading; }
+      } catch (_) { /* a note that vanished keeps an empty snippet */ }
+    }
+    return rows;
+  }
+}
+
+/** One row per note: title, path (and heading), snippet, relevance bar, and an optional "Add to chat" button. */
+function renderNoteRows(container, items, { onOpen, onAdd, selectedIndex = -1 } = {}) {
+  container.empty();
+  const rows = [];
+  items.forEach((it, i) => {
+    const row = container.createDiv({ cls: 'aip-result' });
+    row.setAttribute('role', 'option');
+    row.tabIndex = 0;
+    row.setAttribute('aria-selected', i === selectedIndex ? 'true' : 'false');
+    row.toggleClass('is-selected', i === selectedIndex);
+    const head = row.createDiv({ cls: 'aip-result-head' });
+    head.createDiv({ text: it.title, cls: 'aip-result-title' });
+    const bar = head.createDiv({ cls: 'aip-relbar' });
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', `Relevance ${Math.round((it.rel || 0) * 100)} percent`);
+    bar.createDiv({ cls: 'aip-relbar-fill' }).style.setProperty('--aip-w', String(Math.round((it.rel || 0) * 100)));
+    row.createDiv({ text: it.heading ? `${it.path} › ${it.heading}` : it.path, cls: 'aip-result-path' });
+    if (it.reasons && it.reasons.length) row.createDiv({ text: it.reasons.join(' · '), cls: 'aip-result-reasons' });
+    if (it.snippet) row.createDiv({ text: it.snippet, cls: 'aip-result-snippet' });
+    if (onAdd) {
+      const actions = row.createDiv({ cls: 'aip-result-actions' });
+      const add = actions.createEl('button', { text: 'Add to chat', cls: 'aip-btn' });
+      add.setAttribute('aria-label', `Add ${it.title} to chat`);
+      add.addEventListener('click', (e) => { e.stopPropagation(); onAdd(it); });
+    }
+    row.addEventListener('click', () => onOpen && onOpen(it));
+    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === row) { e.preventDefault(); onOpen && onOpen(it); } });
+    rows.push(row);
+  });
+  return rows;
+}
+
+class VaultSearchModal extends Modal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+    this.items = [];
+    this.sel = 0;
+    this._timer = null;
+    this._seq = 0;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.addClass('aip-search');
+    contentEl.createEl('h2', { text: 'Search vault' });
+    const input = contentEl.createEl('input', { cls: 'aip-input aip-search-input' });
+    input.type = 'text';
+    input.placeholder = 'Search your notes…';
+    input.setAttribute('aria-label', 'Search your notes');
+    this.input = input;
+    this.status = contentEl.createDiv({ cls: 'aip-hint' });
+    this.status.setAttribute('aria-live', 'polite');
+    this.list = contentEl.createDiv({ cls: 'aip-results' });
+    this.list.setAttribute('role', 'listbox');
+    input.addEventListener('input', () => { clearTimeout(this._timer); this._timer = setTimeout(() => this.run(), 120); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); this.move(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); this.move(-1); }
+      else if (e.key === 'Enter') { e.preventDefault(); const it = this.items[this.sel]; if (it) (e.ctrlKey || e.metaKey ? this.addResult(it) : this.openResult(it)); }
+    });
+    if (typeof input.focus === 'function') input.focus();
+    this.plugin.vaultIndex.refresh().then(() => { if (this.input && this.input.value) this.run(); }).catch(() => {});
+    this.status.textContent = 'Type to search. Enter opens, Ctrl/Cmd+Enter adds to chat.';
+  }
+  move(d) {
+    if (!this.items.length) return;
+    this.sel = (this.sel + d + this.items.length) % this.items.length;
+    this.draw();
+  }
+  async run() {
+    const q = this.input.value.trim();
+    const seq = ++this._seq;
+    if (!q) { this.items = []; this.draw(); this.status.textContent = 'Type to search. Enter opens, Ctrl/Cmd+Enter adds to chat.'; return; }
+    const items = await this.plugin.vaultIndex.searchWithSnippets(q, { limit: 12 });
+    if (seq !== this._seq) return;      // a newer search is running
+    this.items = items; this.sel = 0;
+    this.status.textContent = items.length ? `${items.length} result${items.length === 1 ? '' : 's'}` : 'No matching notes.';
+    this.draw();
+  }
+  draw() {
+    renderNoteRows(this.list, this.items, { selectedIndex: this.sel, onOpen: (it) => this.openResult(it), onAdd: (it) => this.addResult(it) });
+  }
+  openResult(it) { this.plugin.openNoteAt(it); this.close(); }      // not named open(): that is Modal.open()
+  addResult(it) { this.plugin.addNoteToChat(it.path); }
+  onClose() { clearTimeout(this._timer); this.contentEl.empty(); }
+}
+
+class RelevantNotesView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this._timer = null;
+  }
+  getViewType() { return VIEW_TYPE_RELEVANT_NOTES; }
+  getDisplayText() { return 'Relevant notes'; }
+  getIcon() { return 'files'; }
+  async onOpen() {
+    const root = this.contentEl;
+    root.empty();
+    root.addClass('aip-relevant');
+    const head = root.createDiv({ cls: 'aip-review-head' });
+    head.createEl('h4', { text: 'Relevant notes', cls: 'aip-review-title' });
+    this.subtitle = head.createDiv({ cls: 'aip-review-path' });
+    const refresh = head.createEl('button', { text: 'Refresh', cls: 'aip-btn' });
+    refresh.addEventListener('click', () => this.refresh());
+    this.list = root.createDiv({ cls: 'aip-results' });
+    this.list.setAttribute('role', 'listbox');
+    const again = () => { clearTimeout(this._timer); this._timer = setTimeout(() => this.refresh(), 400); };
+    this.registerEvent(this.app.workspace.on('file-open', again));
+    this.registerEvent(this.app.workspace.on('active-leaf-change', again));
+    await this.refresh();
+  }
+  async refresh() {
+    const file = this.app.workspace.getActiveFile();
+    if (!file || file.extension !== 'md') {
+      this.subtitle.textContent = '';
+      this.list.empty();
+      this.list.createDiv({ text: 'Open a note to see the notes related to it.', cls: 'aip-hint' });
+      return;
+    }
+    this.subtitle.textContent = file.path;
+    const items = await this.plugin.relevantNotes(file);
+    if (!items.length) { this.list.empty(); this.list.createDiv({ text: 'Nothing related found yet. The index may still be building.', cls: 'aip-hint' }); return; }
+    renderNoteRows(this.list, items, { onOpen: (it) => this.plugin.openNoteAt(it), onAdd: (it) => this.plugin.addNoteToChat(it.path) });
+  }
+  async onClose() { clearTimeout(this._timer); this.contentEl.empty(); }
+}
+
+// ==================== CITATIONS AND SOURCES PANEL (PDR 6.3) ====================
+
+/**
+ * Splits text into plain pieces and [n] citation markers, where n is one of the retrieved sources.
+ * Only numbers that really are sources become citations; anything else stays as the model wrote it.
+ */
+function splitCitations(text, validNumbers) {
+  const valid = validNumbers instanceof Set ? validNumbers : new Set(validNumbers);
+  const out = [];
+  let last = 0;
+  for (const m of String(text).matchAll(/\[(\d{1,3})\](?!\()/g)) {
+    const n = Number(m[1]);
+    if (!valid.has(n)) continue;
+    if (m.index > last) out.push({ text: text.slice(last, m.index) });
+    out.push({ cite: n });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last) });
+  return out;
+}
+
+/** Which source numbers an answer actually cites (so the panel can mark them). */
+function citedNumbers(text, validNumbers) {
+  return new Set(splitCitations(text, validNumbers).filter(p => p.cite).map(p => p.cite));
+}
+
+// ==================== PROMPT CACHING (PDR 6.8) ====================
+
+/**
+ * Marks the stable start of an Anthropic request for caching: the last tool, the last system block, and the
+ * last block of the last message (so each round of a long tool loop re-reads everything before it from the
+ * cache). Three breakpoints, within the API's limit of four. Content shorter than the model's minimum is
+ * simply not cached by the API. Returns the same body object.
+ */
+function applyAnthropicCache(body) {
+  const mark = { type: 'ephemeral' };
+  if (Array.isArray(body.tools) && body.tools.length) body.tools[body.tools.length - 1] = { ...body.tools[body.tools.length - 1], cache_control: mark };
+  if (typeof body.system === 'string' && body.system.trim()) body.system = [{ type: 'text', text: body.system, cache_control: mark }];
+  else if (Array.isArray(body.system) && body.system.length) {
+    const i = body.system.length - 1;
+    if (body.system[i] && body.system[i].text) body.system[i] = { ...body.system[i], cache_control: mark };
+  }
+  const msgs = body.messages;
+  if (Array.isArray(msgs) && msgs.length) {
+    const last = msgs[msgs.length - 1];
+    if (typeof last.content === 'string') {
+      if (last.content.trim()) msgs[msgs.length - 1] = { ...last, content: [{ type: 'text', text: last.content, cache_control: mark }] };
+    } else if (Array.isArray(last.content) && last.content.length) {
+      const j = last.content.length - 1;
+      const blk = last.content[j];
+      const ok = blk && (blk.type === 'tool_result' || blk.type === 'tool_use' || blk.type === 'image' || (blk.type === 'text' && blk.text && blk.text.trim()));
+      if (ok) msgs[msgs.length - 1] = { ...last, content: [...last.content.slice(0, j), { ...blk, cache_control: mark }] };
+    }
+  }
+  return body;
+}
+
+/** Tokens an Anthropic response counted as input, including those written to or read from the cache. */
+function anthropicInputTokens(usage) {
+  const u = usage || {};
+  return (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+}
+
+// ==================== CUSTOM COMMANDS, QUICK ASK, SESSION NAVIGATOR (PDR 5.2) ====================
+
+const CUSTOM_COMMAND_LIMITS = { maxName: 60, maxPrompt: 8000, maxContextChars: 20000 };
+const CUSTOM_PLACEHOLDER_RE = /\{(selection|activeNote|folder(?::[^}\n]+)?|#[^\s{}]+)\}/g;
+
+/** Returns an error message for a custom command that cannot be saved, or null. `others` are the existing commands. */
+function validateCustomCommand(cmd, others = []) {
+  const name = String((cmd && cmd.name) || '').trim();
+  const prompt = String((cmd && cmd.prompt) || '').trim();
+  if (!name) return 'Give the command a name.';
+  if (name.length > CUSTOM_COMMAND_LIMITS.maxName) return `The name must be ${CUSTOM_COMMAND_LIMITS.maxName} characters or fewer.`;
+  if (!prompt) return 'Write the prompt the command should send.';
+  if (prompt.length > CUSTOM_COMMAND_LIMITS.maxPrompt) return `The prompt must be ${CUSTOM_COMMAND_LIMITS.maxPrompt} characters or fewer.`;
+  if (others.some(o => o.id !== cmd.id && String(o.name).trim().toLowerCase() === name.toLowerCase())) return 'Another command already has that name.';
+  return null;
+}
+
+/** Which placeholders a prompt uses, so callers know what context to gather. */
+function customPlaceholders(prompt) {
+  return [...String(prompt).matchAll(CUSTOM_PLACEHOLDER_RE)].map(m => m[1]);
+}
+
+/**
+ * Replaces {selection}, {activeNote}, {folder}, {folder:Some/Path} and {#tag} in a prompt.
+ * Notes pulled in by a folder or tag are added as "### path" sections until the size cap is reached.
+ * deps: { selection, active:{path, folder, content}|null, folderNotes(path)->Promise<[{path,content}]>, tagNotes(tag)->Promise<[{path,content}]>, maxChars }
+ * @returns {Promise<{text:string, notes:string[], truncated:boolean, missing:string[]}>}
+ */
+async function expandCustomPrompt(prompt, deps) {
+  const max = deps.maxChars || CUSTOM_COMMAND_LIMITS.maxContextChars;
+  const notes = [], missing = [];
+  let truncated = false;
+  const block = (list, skipPath) => {
+    let used = 0;
+    const out = [];
+    for (const n of list) {
+      if (n.path === skipPath) continue;
+      const chunk = `### ${n.path}\n${n.content}`;
+      if (used + chunk.length > max) { truncated = true; break; }
+      out.push(chunk); used += chunk.length; notes.push(n.path);
+    }
+    return out.join('\n\n');
+  };
+  const cache = new Map();
+  const resolve = async (token) => {
+    if (cache.has(token)) return cache.get(token);
+    let val = '';
+    if (token === 'selection') {
+      val = deps.selection || '';
+      if (!val) missing.push('selection');
+    } else if (token === 'activeNote') {
+      if (!deps.active) missing.push('activeNote');
+      else { val = deps.active.content; if (val.length > max) { val = val.slice(0, max) + '\n[… cut]'; truncated = true; } notes.push(deps.active.path); }
+    } else if (token.startsWith('#')) {
+      const list = await deps.tagNotes(token.slice(1));
+      val = list.length ? block(list) : '';
+      if (!list.length) missing.push(token);
+    } else {
+      const path = token.includes(':') ? token.slice(token.indexOf(':') + 1).trim() : (deps.active ? deps.active.folder : '');
+      const list = await deps.folderNotes(path);
+      val = list.length ? block(list, deps.active && deps.active.path) : '';
+      if (!list.length) missing.push(`folder ${path || '(root)'}`);
+    }
+    cache.set(token, val);
+    return val;
+  };
+  const tokens = [...new Set(customPlaceholders(prompt))];
+  for (const t of tokens) await resolve(t);
+  const text = String(prompt).replace(CUSTOM_PLACEHOLDER_RE, (m, tok) => cache.get(tok) ?? m);
+  return { text, notes: [...new Set(notes)], truncated, missing };
+}
+
+/** The system message for Quick Ask and Apply custom command: only the text to put in the note comes back. */
+const QUICK_ASK_SYSTEM = 'You help the user write inside a note. Reply with ONLY the text to put into the note: no greeting, no explanation, no surrounding quotes, and no code fences unless the user asks for code. Match the language and formatting of the note.';
+
+/** The request for an inline AI action: the instruction, with the selection (or the text around the cursor) as context. */
+function buildInlineMessages({ instruction, selection, before, after, title }) {
+  const parts = [];
+  if (title) parts.push(`Note: ${title}`);
+  if (selection) parts.push(`Selected text:\n${selection}`);
+  else {
+    if (before) parts.push(`Text before the cursor:\n${before}`);
+    if (after) parts.push(`Text after the cursor:\n${after}`);
+  }
+  parts.push(`Instruction: ${instruction}`);
+  return [{ role: 'system', content: QUICK_ASK_SYSTEM }, { role: 'user', content: parts.join('\n\n') }];
+}
+
+/** Up to `max` characters of text before and after a cursor offset, cut at line boundaries where possible. */
+function textAroundCursor(text, offset, max = 1500) {
+  let before = text.slice(Math.max(0, offset - max), offset);
+  let after = text.slice(offset, offset + max);
+  if (offset - max > 0) before = before.slice(before.indexOf('\n') + 1);
+  if (offset + max < text.length && after.lastIndexOf('\n') > 0) after = after.slice(0, after.lastIndexOf('\n'));
+  return { before, after };
+}
+
+/**
+ * A small floating panel next to the cursor: type an instruction, watch the answer stream in, then Replace the
+ * selection, Insert at the cursor, Copy or Discard. Escape closes it and stops a running request.
+ */
+class QuickAskPanel {
+  constructor(plugin, { editor, view, instruction = '', autoRun = false, includeContext = true }) {
+    this.includeContext = includeContext;
+    this.plugin = plugin;
+    this.editor = editor;
+    this.view = view;
+    this.instruction = instruction;
+    this.autoRun = autoRun;
+    this.abort = null;
+    this.result = '';
+    this.running = false;
+    this.selection = editor.getSelection ? editor.getSelection() : '';
+    this.cursor = editor.getCursor ? editor.getCursor('to') : null;
+  }
+
+  open() {
+    const doc = document;
+    const root = doc.body.createDiv({ cls: 'aip-quickask' });
+    this.root = root;
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-label', 'Quick Ask');
+    const pos = this._position();
+    root.style.setProperty('--aip-x', String(pos.x));
+    root.style.setProperty('--aip-y', String(pos.y));
+    this.input = root.createEl('textarea', { cls: 'aip-textarea', text: this.instruction });
+    this.input.rows = 2;
+    this.input.placeholder = this.selection ? 'What should change in the selection?' : 'Ask or instruct… (Enter sends, Shift+Enter adds a line)';
+    this.input.setAttribute('aria-label', 'Instruction');
+    const bar = root.createDiv({ cls: 'aip-modal-actions' });
+    this.sendBtn = bar.createEl('button', { text: 'Send', cls: 'aip-btn mod-cta' });
+    this.closeBtn = bar.createEl('button', { text: 'Close', cls: 'aip-btn' });
+    this.out = root.createDiv({ cls: 'aip-quickask-result' });
+    this.out.setAttribute('aria-live', 'polite');
+    this.actions = root.createDiv({ cls: 'aip-modal-actions aip-hidden' });
+    if (this.selection) this.replaceBtn = this.actions.createEl('button', { text: 'Replace selection', cls: 'aip-btn mod-cta' });
+    this.insertBtn = this.actions.createEl('button', { text: this.selection ? 'Insert after' : 'Insert', cls: this.selection ? 'aip-btn' : 'aip-btn mod-cta' });
+    this.copyBtn = this.actions.createEl('button', { text: 'Copy', cls: 'aip-btn' });
+    this.discardBtn = this.actions.createEl('button', { text: 'Discard', cls: 'aip-btn' });
+
+    this.sendBtn.addEventListener('click', () => (this.running ? this.stop() : this.run()));
+    this.closeBtn.addEventListener('click', () => this.close());
+    this.discardBtn.addEventListener('click', () => this.close());
+    if (this.replaceBtn) this.replaceBtn.addEventListener('click', () => { this.editor.replaceSelection(this.result); this.close(); });
+    this.insertBtn.addEventListener('click', () => { this._insert(); this.close(); });
+    this.copyBtn.addEventListener('click', async () => { try { await navigator.clipboard.writeText(this.result); new Notice('Copied.'); } catch (_) { new Notice('Could not copy.'); } });
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); this.close(); }
+      else if (e.key === 'Enter' && !e.shiftKey && e.target === this.input) { e.preventDefault(); this.run(); }
+    });
+    if (typeof this.input.focus === 'function') this.input.focus();
+    if (this.autoRun && this.instruction) this.run();
+    return this;
+  }
+
+  _position() {
+    try {
+      const cm = this.editor.cm;
+      const off = this.editor.posToOffset(this.cursor);
+      const c = cm && cm.coordsAtPos ? cm.coordsAtPos(off) : null;
+      if (c) return { x: Math.max(8, Math.round(c.left)), y: Math.round(c.bottom + 8) };
+    } catch (_) { /* fall back below */ }
+    return { x: 80, y: 120 };
+  }
+
+  _insert() {
+    if (this.selection && this.editor.getCursor) this.editor.replaceRange('\n' + this.result, this.editor.getCursor('to'));
+    else this.editor.replaceRange(this.result, this.cursor || this.editor.getCursor());
+  }
+
+  async run() {
+    const instruction = this.input.value.trim();
+    if (!instruction || this.running) return;
+    const text = this.editor.getValue ? this.editor.getValue() : '';
+    const off = this.cursor && this.editor.posToOffset ? this.editor.posToOffset(this.cursor) : text.length;
+    const around = (this.selection || !this.includeContext) ? { before: '', after: '' } : textAroundCursor(text, off);
+    const messages = buildInlineMessages({ instruction, selection: this.includeContext ? this.selection : '', before: around.before, after: around.after, title: this.view && this.view.file && this.view.file.basename });
+    this.result = '';
+    this.out.textContent = '';
+    this.actions.addClass('aip-hidden');
+    this.running = true;
+    this.sendBtn.textContent = 'Stop';
+    this.abort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    try {
+      const r = await this.plugin.apiManager.sendMessage({ messages, temperature: this.plugin.settings.temperature, stream: true }, {
+        signal: this.abort && this.abort.signal, timeoutMs: this.plugin.settings.timeoutMs,
+        onChunk: (chunk) => { this.result += chunk; this.out.textContent = this.result; }
+      });
+      if (!this.result && r && r.final) { this.result = String(r.final); this.out.textContent = this.result; }
+    } catch (e) {
+      if (!(this.abort && this.abort.signal.aborted)) { this.out.textContent = `Failed: ${String((e && e.message) || e)}`; this.running = false; this.sendBtn.textContent = 'Send'; return; }
+    }
+    this.running = false;
+    this.sendBtn.textContent = 'Send';
+    if (this.result.trim()) this.actions.removeClass('aip-hidden');
+  }
+
+  stop() { if (this.abort) this.abort.abort(); }
+
+  close() {
+    this.stop();
+    if (this.root) { this.root.remove(); this.root = null; }
+  }
+}
+
+/** The form for adding or editing a custom command. */
+class CustomCommandModal extends Modal {
+  constructor(app, plugin, existing, onDone) {
+    super(app);
+    this.plugin = plugin;
+    this.existing = existing || null;
+    this.onDone = onDone;
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl('h2', { text: this.existing ? 'Edit custom command' : 'Add custom command' });
+    const nameRow = aipRow(contentEl, 'Name');
+    this.nameInput = nameRow.createEl('input', { cls: 'aip-input' });
+    this.nameInput.type = 'text';
+    this.nameInput.value = this.existing ? this.existing.name : '';
+    this.nameInput.placeholder = 'Summarize selection';
+    const promptRow = aipRow(contentEl, 'Prompt');
+    this.promptInput = promptRow.createEl('textarea', { cls: 'aip-textarea aip-mono', text: this.existing ? this.existing.prompt : '' });
+    this.promptInput.rows = 7;
+    this.promptInput.placeholder = 'Summarize the following in three bullet points:\n\n{selection}';
+    promptRow.createDiv({ text: 'You can use {selection}, {activeNote}, {folder}, {folder:Path/To/Folder} and {#tag}.', cls: 'aip-hint' });
+    this.error = contentEl.createDiv({ cls: 'aip-hint is-danger' });
+    this.error.setAttribute('role', 'alert');
+    const bar = contentEl.createDiv({ cls: 'aip-modal-actions' });
+    if (this.existing) {
+      const del = bar.createEl('button', { text: 'Delete', cls: 'aip-btn mod-warning' });
+      del.addEventListener('click', () => { this.plugin.settings.customCommands = this.plugin.settings.customCommands.filter(c => c.id !== this.existing.id); this.plugin.saveSettings(); this.close(); if (this.onDone) this.onDone(); });
+    }
+    bar.createEl('button', { text: 'Cancel', cls: 'aip-btn' }).addEventListener('click', () => this.close());
+    bar.createEl('button', { text: 'Save', cls: 'aip-btn mod-cta' }).addEventListener('click', () => this.save());
+    if (typeof this.nameInput.focus === 'function') this.nameInput.focus();
+  }
+  save() {
+    const list = this.plugin.settings.customCommands || (this.plugin.settings.customCommands = []);
+    const cmd = { id: this.existing ? this.existing.id : 'cc' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: this.nameInput.value.trim(), prompt: this.promptInput.value.trim() };
+    const err = validateCustomCommand(cmd, list);
+    if (err) { this.error.textContent = err; return; }
+    if (this.existing) Object.assign(list.find(c => c.id === this.existing.id) || {}, cmd); else list.push(cmd);
+    this.plugin.saveSettings();
+    this.close();
+    if (this.onDone) this.onDone(cmd);
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+/** A searchable list of the user's custom commands. */
+class CustomCommandPicker extends FuzzySuggestModal {
+  constructor(app, plugin, onChoose) {
+    super(app);
+    this.plugin = plugin;
+    this.onChoose = onChoose;
+    this.setPlaceholder('Choose a custom command…');
+  }
+  getItems() { return this.plugin.settings.customCommands || []; }
+  getItemText(item) { return item.name; }
+  onChooseItem(item) { this.onChoose(item); }
+}
+
+/** Jump to any saved conversation by typing part of its name. */
+class SessionNavigatorModal extends FuzzySuggestModal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+    this.setPlaceholder('Search conversations…');
+  }
+  getItems() {
+    return this.plugin._sessionManager.sessions.filter(s => !s.isTemporary).sort((a, b) => (b.lastModified || 0) - (a.lastModified || 0));
+  }
+  getItemText(s) {
+    const when = s.lastModified ? new Date(s.lastModified).toLocaleDateString() : '';
+    return `${s.name || 'Untitled conversation'} · ${(s.messages || []).length} messages${when ? ' · ' + when : ''}`;
+  }
+  onChooseItem(s) { this.plugin.switchToSession(s.id); }
 }
 
 // ==================== CUSTOM ERROR CLASSES ====================
@@ -3267,15 +6291,18 @@ class StreamingHandler {
       if (provider === 'anthropic') {
         if (parsed.type === 'message_start' && parsed.message?.usage) {
           // Stash input_tokens; they aren't repeated in message_delta
-          this._anthropicStreamInputTokens = parsed.message.usage.input_tokens ?? 0;
+          this._anthropicStreamInputTokens = anthropicInputTokens(parsed.message.usage);
+          this._anthropicStreamCached = parsed.message.usage.cache_read_input_tokens ?? 0;
           return null; // Not a complete record yet
         }
         if (parsed.type === 'message_delta' && parsed.usage) {
           const inputTokens  = this._anthropicStreamInputTokens ?? 0;
           const outputTokens = parsed.usage.output_tokens ?? 0;
           const totalTokens  = inputTokens + outputTokens;
+          const cachedTokens = this._anthropicStreamCached ?? 0;
           this._anthropicStreamInputTokens = 0; // reset
-          return { inputTokens, outputTokens, totalTokens };
+          this._anthropicStreamCached = 0;
+          return cachedTokens ? { inputTokens, outputTokens, totalTokens, cachedTokens } : { inputTokens, outputTokens, totalTokens };
         }
       }
     } catch {
@@ -4697,7 +7724,7 @@ function extractUsageFromResponse(data) {
       outputTokens = Math.max(0, m.totalTokenCount - inputTokens);
     }
     const totalTokens = m.totalTokenCount ?? (inputTokens + outputTokens);
-    return { inputTokens, outputTokens, totalTokens };
+    return m.cachedContentTokenCount ? { inputTokens, outputTokens, totalTokens, cachedTokens: m.cachedContentTokenCount } : { inputTokens, outputTokens, totalTokens };
   }
 
   // OpenAI (prompt_tokens / completion_tokens / total_tokens)
@@ -4705,15 +7732,17 @@ function extractUsageFromResponse(data) {
     const inputTokens  = data.usage.prompt_tokens     ?? 0;
     const outputTokens = data.usage.completion_tokens ?? 0;
     const totalTokens  = data.usage.total_tokens      ?? (inputTokens + outputTokens);
-    return { inputTokens, outputTokens, totalTokens };
+    const cached = data.usage.prompt_tokens_details && data.usage.prompt_tokens_details.cached_tokens;
+    return cached ? { inputTokens, outputTokens, totalTokens, cachedTokens: cached } : { inputTokens, outputTokens, totalTokens };
   }
 
   // Anthropic (input_tokens / output_tokens — no total_tokens)
   if (data.usage && data.usage.input_tokens !== undefined) {
-    const inputTokens  = data.usage.input_tokens  ?? 0;
+    const inputTokens  = anthropicInputTokens(data.usage);    // includes tokens written to / read from the cache
     const outputTokens = data.usage.output_tokens ?? 0;
     const totalTokens  = inputTokens + outputTokens;
-    return { inputTokens, outputTokens, totalTokens };
+    const cachedTokens = data.usage.cache_read_input_tokens ?? 0;
+    return cachedTokens ? { inputTokens, outputTokens, totalTokens, cachedTokens } : { inputTokens, outputTokens, totalTokens };
   }
 
   return { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
@@ -6052,7 +9081,7 @@ class AnthropicProvider extends BaseAIProvider {
     };
 
     const body = {
-      model: payload.model || this.plugin.settings.anthropicModel || "claude-3-haiku-20240307",
+      model: payload.model || this.plugin.settings.anthropicModel || "claude-haiku-5-5",
       messages: toAnthropicMessages(payload.messages, normalizeContent),
       temperature: payload.temperature ?? this.plugin.settings.temperature,
       max_tokens: payload.max_tokens ?? this.plugin.settings.max_tokens
@@ -6071,6 +9100,8 @@ class AnthropicProvider extends BaseAIProvider {
     const systemTexts = systemLayerTexts(payload.messages);
     if (systemTexts.length === 1) body.system = systemTexts[0];
     else if (systemTexts.length > 1) body.system = systemTexts.map(text => ({ type: 'text', text }));
+
+    if (this.plugin.settings.promptCaching !== false) applyAnthropicCache(body);
 
     if (payload.stream) {
       body.stream = true;
@@ -6132,6 +9163,50 @@ class AnthropicProvider extends BaseAIProvider {
   }
 }
 
+// ==================== CUSTOM PROVIDER PRESETS (PDR 6.7) ====================
+
+/** OpenAI-compatible services that work with the Custom provider by filling in the endpoint. The model is chosen from the refreshed list. */
+const CUSTOM_PROVIDER_PRESETS = [
+  { id: 'openrouter',  name: 'OpenRouter',  endpoint: 'https://openrouter.ai/api/v1/chat/completions' },
+  { id: 'xai',         name: 'xAI',         endpoint: 'https://api.x.ai/v1/chat/completions' },
+  { id: 'mistral',     name: 'Mistral',     endpoint: 'https://api.mistral.ai/v1/chat/completions' },
+  { id: 'deepseek',    name: 'DeepSeek',    endpoint: 'https://api.deepseek.com/chat/completions' },
+  { id: 'groq',        name: 'Groq',        endpoint: 'https://api.groq.com/openai/v1/chat/completions' },
+  { id: 'siliconflow', name: 'SiliconFlow', endpoint: 'https://api.siliconflow.cn/v1/chat/completions' }
+];
+
+/**
+ * Applies a preset to a settings object: endpoint set, headers and body template cleared so the standard
+ * OpenAI request (with tool support) is used. The API key and model are left alone. Returns false for an unknown id.
+ */
+function applyCustomPreset(settings, id) {
+  const p = CUSTOM_PROVIDER_PRESETS.find(x => x.id === id);
+  if (!p) return false;
+  settings.customEndpoint = p.endpoint;
+  settings.customHeaders = '{}';
+  settings.customBodyTemplate = '';
+  return true;
+}
+
+/** The preset whose endpoint the settings currently use, or '' for none. */
+function detectCustomPreset(settings) {
+  const ep = String((settings && settings.customEndpoint) || '').trim().replace(/\/+$/, '');
+  const p = CUSTOM_PROVIDER_PRESETS.find(x => x.endpoint === ep);
+  return p ? p.id : '';
+}
+
+/** Headers for the Custom provider: the user's JSON headers, plus `Authorization: Bearer <key>` when a key is set and no Authorization header was given. */
+function buildCustomHeaders(settings) {
+  let headers = { 'Content-Type': 'application/json' };
+  try {
+    const extra = JSON.parse(settings.customHeaders || '{}');
+    if (extra && typeof extra === 'object' && !Array.isArray(extra)) headers = { ...headers, ...extra };
+  } catch (_) { /* invalid JSON: the key below still goes out */ }
+  const hasAuth = Object.keys(headers).some(k => k.toLowerCase() === 'authorization');
+  if (settings.customApiKey && !hasAuth) headers['Authorization'] = `Bearer ${settings.customApiKey}`;
+  return headers;
+}
+
 // ==================== CUSTOM PROVIDER ====================
 
 class CustomProvider extends BaseAIProvider {
@@ -6154,18 +9229,7 @@ class CustomProvider extends BaseAIProvider {
   }
 
   buildHeaders() {
-    let headers = { 'Content-Type': 'application/json' };
-    
-    try {
-      const customHeaders = JSON.parse(this.plugin.settings.customHeaders || '{}');
-      headers = { ...headers, ...customHeaders };
-    } catch (e) {
-      if (this.plugin.settings.customApiKey) {
-        headers['Authorization'] = `Bearer ${this.plugin.settings.customApiKey}`;
-      }
-    }
-    
-    return headers;
+    return buildCustomHeaders(this.plugin.settings);
   }
 
   buildBody(payload) {
@@ -7234,9 +10298,8 @@ class ModelLister {
     } else if (providerId === 'custom') {
       const url = this._modelsUrlFromEndpoint(st.customEndpoint);
       if (!url) throw new Error('Custom endpoint does not look OpenAI-compatible (…/chat/completions), so its model list cannot be derived');
-      const headers = {};
-      try { Object.assign(headers, JSON.parse(st.customHeaders || '{}')); } catch (_) {}
-      if (st.customApiKey && !headers.Authorization && !headers.authorization) headers.Authorization = `Bearer ${st.customApiKey}`;
+      const headers = buildCustomHeaders(st);
+      delete headers['Content-Type'];
       ids = this._idsFromOpenAIShape(await this._get(url, headers));
 
     } else {
@@ -7463,6 +10526,29 @@ class ToolRegistry {
   }
 }
 
+// ==================== PERMISSION MODES (PDR 6.5) ====================
+
+const PERMISSION_MODES = [
+  { value: 'ask', label: 'Ask (default)', hint: 'Follows the Allow / Ask / Deny rules below.' },
+  { value: 'acceptEdits', label: 'Accept edits', hint: 'File changes (create, edit, copy, move) are applied without a prompt or a review window. Everything else follows your rules. Undo still works.' },
+  { value: 'bypass', label: 'Bypass permissions', hint: 'Nothing asks first. Only tools set to Deny are blocked. Use only for work you can easily undo.' }
+];
+const FILE_CHANGE_RULES = new Set(['file_create', 'file_edit', 'file_copy', 'file_move']);
+
+/**
+ * The policy a tool call gets once the permission mode is applied to the policy the user's rules give it.
+ * Deny always wins, in every mode.
+ */
+function applyPermissionMode(mode, tool, policy) {
+  if (policy === 'deny') return 'deny';
+  if (mode === 'bypass') return 'allow';
+  if (mode === 'acceptEdits' && FILE_CHANGE_RULES.has((tool && (tool.policyKey || tool.name)) || '')) return 'allow';
+  return policy;
+}
+
+/** True when the mode means file changes go straight in (no review window), except a warned rewrite. */
+function modeAutoAcceptsEdits(mode) { return mode === 'acceptEdits' || mode === 'bypass'; }
+
 /**
  * Decides whether one tool call may run. Policy per tool name comes from
  * settings.toolPermissions[name] ('allow' | 'ask' | 'deny'); anything unset uses the tool's
@@ -7493,7 +10579,7 @@ class ToolPermissionGate {
    * @returns {Promise<{allowed: boolean, reason?: string, byUser?: boolean}>}
    */
   async check(tool, args, signal) {
-    let policy = this.policyFor(tool);
+    let policy = applyPermissionMode(this.plugin.settings.permissionMode, tool, this.policyFor(tool));
     if (policy === 'deny') return { allowed: false, reason: 'This tool is turned off in the permission rules.' };
     if (policy === 'ask' && typeof tool.paths === 'function') {
       let paths = [];
@@ -7530,9 +10616,10 @@ class ToolPermissionGate {
       const baseClose = modal.onClose.bind(modal);
       modal.onClose = () => { baseClose(); setTimeout(() => settle(false), 0); };
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      try { this.plugin.taskNotice('permission', `"${tool.title}" is waiting for your permission.`); } catch (_) { /* a notice must never block the prompt */ }
       modal.open();
       const p = modal.contentEl.querySelector('p');
-      if (p) { p.style.whiteSpace = 'pre-wrap'; p.style.wordBreak = 'break-word'; }
+      if (p) { aipSet(p, 'whiteSpace', 'pre-wrap'); aipSet(p, 'wordBreak', 'break-word'); }
     });
   }
 }
@@ -7572,6 +10659,7 @@ class ToolExecutor {
       const res = await this._runOne(call, tool, { signal, sessionId, readOnly });
       if (res.stopped) return { messages, stopped: true };
       messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: res.content, isError: !!res.isError, ...(res.sources ? { sources: res.sources } : {}) });
+      try { this.plugin.log(`tool ${call.name} -> ${res.isError ? 'error' : 'ok'}`); } catch (_) { /* logging is optional */ }
     }
     return { messages, stopped: !!isStopped() };
   }
@@ -7774,6 +10862,9 @@ class PromptAssembler {
     if (s.webSearchEnabled) this.plugin.webSearch.ensureToolsRegistered();
     if (s.aiNotifications === true) this.plugin.ensureNotifyToolRegistered();
     if (s.scheduledCommandsEnabled !== false) this.plugin.ensureReminderToolRegistered();
+    this.plugin.syncFileToolsRegistration();   // registers (or removes) the file tools to match toolsMode and the file-operations scope
+    this.plugin.syncVaultSearchTool();
+    this.plugin.syncYouTubeTool();
     if (s.mcpEnabled || this.plugin._mcp) await this.plugin.mcp.syncForTurn();
     if (s.aiFolder || this.plugin._agents) {
       const agents = this.plugin.agents;
@@ -8353,7 +11444,7 @@ class InputMenu {
     inputEl.addEventListener('blur', () => setTimeout(() => this.close(), 150));
   }
 
-  get isOpen() { return !!this.el && this.el.style.display !== 'none'; }
+  get isOpen() { return !!this.el && aipGet(this.el, 'display') !== 'none'; }
 
   /** Subclass hooks. */
   _match() { return null; }          // → { start, end, query, ... } — the word at the caret, offsets into inputEl.value
@@ -8411,7 +11502,7 @@ class InputMenu {
       st.borderRadius = '8px'; st.boxShadow = 'var(--shadow-s)';
       this.el.setAttribute('role', 'listbox');
     }
-    this.el.style.display = 'block';
+    aipSet(this.el, 'display', 'block');
     this.el.empty();
     this.items.forEach((item, i) => {
       const row = this.el.createDiv({ cls: 'ai-input-menu-item' });
@@ -8422,15 +11513,15 @@ class InputMenu {
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', i === this.active ? 'true' : 'false');
       const name = row.createEl('span', { text: item.label });
-      name.style.fontWeight = '600'; name.style.flexShrink = '0'; name.style.maxWidth = '55%';
-      name.style.overflow = 'hidden'; name.style.textOverflow = 'ellipsis'; name.style.whiteSpace = 'nowrap';
+      aipSet(name, 'fontWeight', '600'); aipSet(name, 'flexShrink', '0'); aipSet(name, 'maxWidth', '55%');
+      aipSet(name, 'overflow', 'hidden'); aipSet(name, 'textOverflow', 'ellipsis'); aipSet(name, 'whiteSpace', 'nowrap');
       name.setAttribute('dir', 'auto');
       const kind = row.createEl('span', { text: item.kind });
-      kind.style.fontSize = '11px'; kind.style.color = 'var(--text-muted)'; kind.style.flexShrink = '0';
+      aipSet(kind, 'fontSize', '11px'); aipSet(kind, 'color', 'var(--text-muted)'); aipSet(kind, 'flexShrink', '0');
       const desc = row.createEl('span', { text: collapseToLine(item.description, 80) });
       desc.setAttribute('dir', 'auto');
-      desc.style.color = 'var(--text-muted)'; desc.style.fontSize = '12px'; desc.style.flex = '1';
-      desc.style.minWidth = '0'; desc.style.overflow = 'hidden'; desc.style.textOverflow = 'ellipsis'; desc.style.whiteSpace = 'nowrap';
+      aipSet(desc, 'color', 'var(--text-muted)'); aipSet(desc, 'fontSize', '12px'); aipSet(desc, 'flex', '1');
+      aipSet(desc, 'minWidth', '0'); aipSet(desc, 'overflow', 'hidden'); aipSet(desc, 'textOverflow', 'ellipsis'); aipSet(desc, 'whiteSpace', 'nowrap');
       // mousedown keeps the focus in the textarea; the click then picks the item (works for touch too)
       row.addEventListener('mousedown', (e) => e.preventDefault());
       row.addEventListener('click', () => this.select(item));
@@ -8456,7 +11547,7 @@ class InputMenu {
 
   close() {
     this._seq++;
-    if (this.el) this.el.style.display = 'none';
+    if (this.el) aipSet(this.el, 'display', 'none');
   }
 }
 
@@ -8618,7 +11709,7 @@ class MentionService {
           const link = inner.split('|')[0].split('#')[0].trim();
           const file = metadataCache.getFirstLinkpathDest(link, '') || vault.getAbstractFileByPath(normalizeVaultPath(link));
           if (!file || file.children !== undefined) { out.notFound.push(inner); continue; }
-          if (file.extension !== 'md') { notes.push(`Not included (not a note): ${file.path}`); continue; }
+          if (!['md', 'canvas', 'base'].includes(file.extension) && !BINARY_READABLE.has(file.extension)) { notes.push(`Not included (not a note, canvas, base or readable document): ${file.path}`); continue; }
           groups.push({ source, files: [file], total: 1, direct: true });
         }
       } else {
@@ -8646,7 +11737,16 @@ class MentionService {
       for (const f of g.files) {
         if (have.has(f.path)) { included++; continue; }
         let content;
-        try { content = await vault.cachedRead(f); } catch (_) { continue; }
+        if (BINARY_READABLE.has(f.extension)) {
+          try { content = await extractBinaryText(f.extension, await vault.readBinary(f), { loadPdf: typeof loadPdfJs === 'function' ? loadPdfJs : null }); }
+          catch (e) { notes.push(`Not included (${(e && e.message) || 'unreadable'}): ${f.path}`); continue; }
+        } else {
+          try { content = await vault.cachedRead(f); } catch (_) { continue; }
+        }
+        if (f.extension !== 'md' && !BINARY_READABLE.has(f.extension)) {
+          const readable = readableFileText(f.extension, content, typeof parseYaml === 'function' ? parseYaml : null);
+          if (readable) content = readable;
+        }
         if (content.length > MENTION_NOTE_MAX_CHARS) {
           content = content.slice(0, MENTION_NOTE_MAX_CHARS) + `\n[… cut: ${content.length - MENTION_NOTE_MAX_CHARS} more characters]`;
           cut.push(f.path);
@@ -9364,12 +12464,12 @@ class SkillDraftModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.style.padding = '20px';
+    aipSet(contentEl, 'padding', '20px');
     const title = contentEl.createEl('h3', { text: 'Save as a skill' });
-    title.style.margin = '0 0 12px';
+    title.addClass('aip-s951f9d7');
 
-    const field = (label, el) => { const l = contentEl.createEl('label', { text: label }); l.style.display = 'block'; l.style.fontWeight = '600'; l.style.margin = '10px 0 4px'; return el; };
-    const style = (el) => { el.style.width = '100%'; el.style.boxSizing = 'border-box'; el.style.padding = '8px'; el.style.borderRadius = '6px'; el.style.border = '1px solid var(--background-modifier-border)'; el.style.background = 'var(--background-primary)'; el.style.color = 'var(--text-normal)'; return el; };
+    const field = (label, el) => { const l = contentEl.createEl('label', { text: label }); aipSet(l, 'display', 'block'); aipSet(l, 'fontWeight', '600'); aipSet(l, 'margin', '10px 0 4px'); return el; };
+    const style = (el) => { aipSet(el, 'width', '100%'); aipSet(el, 'boxSizing', 'border-box'); aipSet(el, 'padding', '8px'); aipSet(el, 'borderRadius', '6px'); el.style.border = '1px solid var(--background-modifier-border)'; aipSet(el, 'background', 'var(--background-primary)'); aipSet(el, 'color', 'var(--text-normal)'); return el; };
 
     this.nameEl = style(field('Name', contentEl.createEl('input', { attr: { type: 'text' } })));
     this.nameEl.value = this.draft.name;
@@ -9378,23 +12478,19 @@ class SkillDraftModal extends Modal {
     this.bodyEl = style(field('Instructions', contentEl.createEl('textarea')));
     this.bodyEl.value = this.draft.body;
     this.bodyEl.rows = 12;
-    this.bodyEl.style.minHeight = '220px';
-    this.bodyEl.style.fontFamily = 'var(--font-monospace)';
+    this.bodyEl.addClass('aip-s1745c43a');
     this.bodyEl.setAttribute('dir', 'auto');
 
     this.errorEl = contentEl.createDiv();
-    this.errorEl.style.color = 'var(--text-error)';
-    this.errorEl.style.fontSize = '13px';
-    this.errorEl.style.minHeight = '18px';
-    this.errorEl.style.marginTop = '8px';
+    this.errorEl.addClass('aip-s76d5f3e0');
 
     const row = contentEl.createDiv();
-    row.style.display = 'flex'; row.style.justifyContent = 'flex-end'; row.style.gap = '8px'; row.style.marginTop = '8px';
+    aipSet(row, 'display', 'flex'); aipSet(row, 'justifyContent', 'flex-end'); aipSet(row, 'gap', '8px'); aipSet(row, 'marginTop', '8px');
     const cancel = row.createEl('button', { text: 'Cancel' });
-    cancel.style.minHeight = '36px';
+    cancel.addClass('aip-sa497a967');
     cancel.addEventListener('click', () => this.close());
     this.saveBtn = row.createEl('button', { text: 'Save skill', cls: 'mod-cta' });
-    this.saveBtn.style.minHeight = '36px';
+    this.saveBtn.addClass('aip-sa497a967');
     this.saveBtn.addEventListener('click', () => this._save());
   }
 
@@ -10952,64 +14048,35 @@ class PromptModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.style.padding         = '24px';
-    contentEl.style.background      = 'var(--background-secondary)';
-    contentEl.style.borderRadius    = '4px';
+    aipSet(contentEl, 'padding', '24px');
+    aipSet(contentEl, 'background', 'var(--background-secondary)');
+    aipSet(contentEl, 'borderRadius', '4px');
 
     // Title
     const titleEl = contentEl.createEl('h3', { text: this._title });
-    titleEl.style.margin     = '0 0 12px';
-    titleEl.style.fontSize   = '16px';
-    titleEl.style.fontWeight = '600';
-    titleEl.style.color      = 'var(--text-normal)';
+    titleEl.addClass('aip-se7d4f866');
 
     // Optional descriptive message
     if (this._message) {
       const msgEl = contentEl.createEl('p', { text: this._message });
-      msgEl.style.margin    = '0 0 12px';
-      msgEl.style.fontSize  = '13px';
-      msgEl.style.color     = 'var(--text-muted)';
+      msgEl.addClass('aip-s3501cd0');
     }
 
     // Input field
     const input = contentEl.createEl('input', { type: 'text' });
     input.value            = this._initial;
     input.placeholder      = this._placeholder;
-    input.style.width      = '100%';
-    input.style.padding    = '8px 10px';
-    input.style.fontSize   = '14px';
-    input.style.border     = '1px solid var(--background-modifier-border)';
-    input.style.borderRadius = '4px';
-    input.style.background = 'var(--background-primary)';
-    input.style.color      = 'var(--text-normal)';
-    input.style.boxSizing  = 'border-box';
-    input.style.marginBottom = '16px';
-    input.style.display    = 'block';
+    input.addClass('aip-s95c6bc90');
 
     // Button row
     const btnRow = contentEl.createDiv();
-    btnRow.style.display        = 'flex';
-    btnRow.style.justifyContent = 'flex-end';
-    btnRow.style.gap            = '8px';
+    btnRow.addClass('aip-s9c1f08ee');
 
     const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
-    cancelBtn.style.padding         = '7px 16px';
-    cancelBtn.style.borderRadius    = '4px';
-    cancelBtn.style.border          = '1px solid var(--background-modifier-border)';
-    cancelBtn.style.background      = 'transparent';
-    cancelBtn.style.color           = 'var(--text-normal)';
-    cancelBtn.style.cursor          = 'pointer';
-    cancelBtn.style.fontSize        = '14px';
+    cancelBtn.addClass('aip-s43b23472');
 
     const okBtn = btnRow.createEl('button', { text: 'OK' });
-    okBtn.style.padding      = '7px 20px';
-    okBtn.style.borderRadius = '4px';
-    okBtn.style.border       = 'none';
-    okBtn.style.background   = 'var(--interactive-accent)';
-    okBtn.style.color        = 'var(--text-on-accent)';
-    okBtn.style.cursor       = 'pointer';
-    okBtn.style.fontSize     = '14px';
-    okBtn.style.fontWeight   = '600';
+    okBtn.addClass('aip-sdf2d6bdd');
 
     const submit = () => {
       const val = input.value;   // NOT trimmed here — callers decide
@@ -11055,38 +14122,21 @@ class EditMessageModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.style.padding      = '24px';
-    contentEl.style.background   = 'var(--background-secondary)';
-    contentEl.style.borderRadius = '4px';
+    aipSet(contentEl, 'padding', '24px');
+    aipSet(contentEl, 'background', 'var(--background-secondary)');
+    aipSet(contentEl, 'borderRadius', '4px');
 
     const titleEl = contentEl.createEl('h3', { text: 'Edit Message' });
-    titleEl.style.margin     = '0 0 6px';
-    titleEl.style.fontSize   = '16px';
-    titleEl.style.fontWeight = '600';
-    titleEl.style.color      = 'var(--text-normal)';
+    titleEl.addClass('aip-sed98abff');
 
     const noteEl = contentEl.createEl('p', {
       text: 'Resending will use only the conversation up to this point — later replies will be regenerated.'
     });
-    noteEl.style.margin   = '0 0 12px';
-    noteEl.style.fontSize = '12px';
-    noteEl.style.color    = 'var(--text-muted)';
+    noteEl.addClass('aip-s242b7705');
 
     const textarea = contentEl.createEl('textarea');
     textarea.value             = this._initial;
-    textarea.style.width       = '100%';
-    textarea.style.minHeight   = '140px';
-    textarea.style.padding     = '10px';
-    textarea.style.fontSize    = '14px';
-    textarea.style.lineHeight  = '1.5';
-    textarea.style.border      = '1px solid var(--background-modifier-border)';
-    textarea.style.borderRadius = '4px';
-    textarea.style.background  = 'var(--background-primary)';
-    textarea.style.color       = 'var(--text-normal)';
-    textarea.style.boxSizing   = 'border-box';
-    textarea.style.marginBottom = '12px';
-    textarea.style.resize      = 'vertical';
-    textarea.style.fontFamily  = 'inherit';
+    textarea.addClass('aip-sd8a52ba4');
     enableSmartInputDirection(textarea);
 
     // ── Attachments (if any) ──────────────────────────────────────────────
@@ -11094,32 +14144,17 @@ class EditMessageModal extends Modal {
     // message silently kept whatever was attached with no way to see or
     // remove it — it would just reappear after resend looking "stuck".
     const attachmentsWrap = contentEl.createDiv();
-    attachmentsWrap.style.marginBottom = '16px';
+    attachmentsWrap.addClass('aip-s50fbb219');
     this._renderAttachmentChips(attachmentsWrap);
 
     const btnRow = contentEl.createDiv();
-    btnRow.style.display        = 'flex';
-    btnRow.style.justifyContent = 'flex-end';
-    btnRow.style.gap            = '8px';
+    btnRow.addClass('aip-s9c1f08ee');
 
     const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
-    cancelBtn.style.padding      = '7px 16px';
-    cancelBtn.style.borderRadius = '4px';
-    cancelBtn.style.border       = '1px solid var(--background-modifier-border)';
-    cancelBtn.style.background   = 'transparent';
-    cancelBtn.style.color        = 'var(--text-normal)';
-    cancelBtn.style.cursor       = 'pointer';
-    cancelBtn.style.fontSize     = '14px';
+    cancelBtn.addClass('aip-s43b23472');
 
     const okBtn = btnRow.createEl('button', { text: 'Save & Resend' });
-    okBtn.style.padding      = '7px 20px';
-    okBtn.style.borderRadius = '4px';
-    okBtn.style.border       = 'none';
-    okBtn.style.background   = 'var(--interactive-accent)';
-    okBtn.style.color        = 'var(--text-on-accent)';
-    okBtn.style.cursor       = 'pointer';
-    okBtn.style.fontSize     = '14px';
-    okBtn.style.fontWeight   = '600';
+    okBtn.addClass('aip-sdf2d6bdd');
 
     const submit = () => {
       const val = textarea.value;
@@ -11148,37 +14183,18 @@ class EditMessageModal extends Modal {
     if (!this._attachments.length) return;
 
     const list = wrap.createDiv();
-    list.style.display  = 'flex';
-    list.style.flexWrap = 'wrap';
-    list.style.gap      = '6px';
+    list.addClass('aip-s4ea23117');
 
     this._attachments.forEach((att, i) => {
       const chip = list.createDiv();
-      chip.style.display      = 'flex';
-      chip.style.alignItems   = 'center';
-      chip.style.gap          = '6px';
-      chip.style.padding      = '5px 8px';
-      chip.style.background   = 'var(--background-primary)';
-      chip.style.border       = '1px solid var(--background-modifier-border)';
-      chip.style.borderRadius = '6px';
-      chip.style.fontSize     = '12px';
-      chip.style.color        = 'var(--text-normal)';
-      chip.style.maxWidth     = '220px';
+      chip.addClass('aip-sfc8acfff');
 
       const nameEl = chip.createSpan({ text: att.name || 'Attachment' });
-      nameEl.style.overflow     = 'hidden';
-      nameEl.style.textOverflow = 'ellipsis';
-      nameEl.style.whiteSpace   = 'nowrap';
+      nameEl.addClass('aip-s72ed884');
 
       const removeBtn = chip.createEl('button', { text: '✕' });
       removeBtn.title              = 'Remove attachment';
-      removeBtn.style.border       = 'none';
-      removeBtn.style.background   = 'transparent';
-      removeBtn.style.color        = 'var(--text-muted)';
-      removeBtn.style.cursor       = 'pointer';
-      removeBtn.style.fontSize     = '12px';
-      removeBtn.style.lineHeight   = '1';
-      removeBtn.style.padding      = '0 0 0 2px';
+      removeBtn.addClass('aip-se96b1b73');
       removeBtn.addEventListener('click', () => {
         this._attachments.splice(i, 1);
         this._renderAttachmentChips(wrap); // re-render remaining chips
@@ -11208,56 +14224,33 @@ class SelectTextModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.style.padding      = '24px';
-    contentEl.style.background   = 'var(--background-secondary)';
-    contentEl.style.borderRadius = '4px';
+    aipSet(contentEl, 'padding', '24px');
+    aipSet(contentEl, 'background', 'var(--background-secondary)');
+    aipSet(contentEl, 'borderRadius', '4px');
     
     const titleEl = contentEl.createEl('h3', { text: 'Select Text' });
-    titleEl.style.margin     = '0 0 6px';
-    titleEl.style.fontSize   = '16px';
-    titleEl.style.fontWeight = '600';
-    titleEl.style.color      = 'var(--text-normal)';
+    titleEl.addClass('aip-sed98abff');
 
     const noteEl = contentEl.createEl('p', {
       text: 'Select any portion of the text below and copy it as usual.'
     });
-    noteEl.style.margin   = '0 0 12px';
-    noteEl.style.fontSize = '12px';
-    noteEl.style.color    = 'var(--text-muted)';
+    noteEl.addClass('aip-s242b7705');
     
     const textarea = contentEl.createEl('textarea');
     textarea.value    = this._text;
     textarea.readOnly = true;
-    textarea.style.width        = '100%';
-    textarea.style.minHeight    = '160px';
-    textarea.style.maxHeight    = '50vh';
-    textarea.style.padding      = '10px';
-    textarea.style.fontSize     = '14px';
-    textarea.style.lineHeight   = '1.5';
-    textarea.style.border       = '1px solid var(--background-modifier-border)';
-    textarea.style.borderRadius = '4px';
-    textarea.style.background   = 'var(--background-primary)';
-    textarea.style.color        = 'var(--text-normal)';
-    textarea.style.boxSizing    = 'border-box';
-    textarea.style.marginBottom = '12px';
-    textarea.style.resize       = 'vertical';
-    textarea.style.fontFamily   = 'inherit';
-    textarea.style.whiteSpace   = 'pre-wrap';
-    textarea.style.userSelect   = 'text';
-    textarea.style.webkitUserSelect = 'text';
+    textarea.addClass('aip-sb55b840f');
     
     // --- FIXES THE FOCUS BORDER/OUTLINE ---
-    textarea.style.outline      = 'none'; 
+    aipSet(textarea, 'outline', 'none'); 
     textarea.addEventListener('focus', () => {
-      textarea.style.outline    = 'none';
-      textarea.style.boxShadow  = 'none';
+      aipSet(textarea, 'outline', 'none');
+      aipSet(textarea, 'boxShadow', 'none');
     });
     // ---------------------------------------
 
     const btnRow = contentEl.createDiv();
-    btnRow.style.display        = 'flex';
-    btnRow.style.justifyContent = 'flex-end';
-    btnRow.style.gap            = '8px';
+    btnRow.addClass('aip-s9c1f08ee');
 
     // Auto-select has been removed. The text will now remain unselected 
     // until the user manually interacts with it.
@@ -11287,63 +14280,40 @@ class ConfirmModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.style.padding      = '24px';
-    contentEl.style.background   = 'var(--background-secondary)';
-    contentEl.style.borderRadius = '4px';
+    aipSet(contentEl, 'padding', '24px');
+    aipSet(contentEl, 'background', 'var(--background-secondary)');
+    aipSet(contentEl, 'borderRadius', '4px');
 
     // Title row with optional warning icon
     const titleRow = contentEl.createDiv();
-    titleRow.style.display    = 'flex';
-    titleRow.style.alignItems = 'center';
-    titleRow.style.gap        = '8px';
-    titleRow.style.marginBottom = '12px';
+    titleRow.addClass('aip-s4e41bed8');
 
     if (this._danger) {
       const warnIcon = titleRow.createSpan();
       setIcon(warnIcon, 'alert-triangle');
-      warnIcon.style.color     = 'var(--text-error)';
-      warnIcon.style.flexShrink = '0';
+      warnIcon.addClass('aip-s68bfe1b3');
     }
 
     const titleEl = titleRow.createEl('h3', { text: this._title });
-    titleEl.style.margin     = '0';
-    titleEl.style.fontSize   = '16px';
-    titleEl.style.fontWeight = '600';
-    titleEl.style.color      = this._danger ? 'var(--text-error)' : 'var(--text-normal)';
+    titleEl.addClass('aip-s4951b574');
+    aipSet(titleEl, 'color', this._danger ? 'var(--text-error)' : 'var(--text-normal)');
 
     // Message
     if (this._message) {
       const msgEl = contentEl.createEl('p', { text: this._message });
-      msgEl.style.margin   = '0 0 20px';
-      msgEl.style.fontSize = '14px';
-      msgEl.style.color    = 'var(--text-normal)';
-      msgEl.style.lineHeight = '1.5';
+      msgEl.addClass('aip-s47a97ad7');
     }
 
     // Button row
     const btnRow = contentEl.createDiv();
-    btnRow.style.display        = 'flex';
-    btnRow.style.justifyContent = 'flex-end';
-    btnRow.style.gap            = '8px';
+    btnRow.addClass('aip-s9c1f08ee');
 
     const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
-    cancelBtn.style.padding      = '7px 16px';
-    cancelBtn.style.borderRadius = '4px';
-    cancelBtn.style.border       = '1px solid var(--background-modifier-border)';
-    cancelBtn.style.background   = 'transparent';
-    cancelBtn.style.color        = 'var(--text-normal)';
-    cancelBtn.style.cursor       = 'pointer';
-    cancelBtn.style.fontSize     = '14px';
+    cancelBtn.addClass('aip-s43b23472');
 
     const okBtn = btnRow.createEl('button', { text: this._confirmLabel });
-    okBtn.style.padding      = '7px 20px';
-    okBtn.style.borderRadius = '4px';
-    okBtn.style.border       = 'none';
-    okBtn.style.background   = this._danger ? 'var(--text-error)' : 'var(--interactive-accent)';
-    okBtn.style.color        = 'var(--text-on-accent)';
-    okBtn.style.cursor       = 'pointer';
-    okBtn.style.fontSize     = '14px';
-    okBtn.style.fontWeight   = '600';
+    okBtn.addClass('aip-s3df12465');
+    aipSet(okBtn, 'background', this._danger ? 'var(--text-error)' : 'var(--interactive-accent)');
 
     cancelBtn.addEventListener('click', () => { this.close(); this.onSubmit?.(false); });
     okBtn.addEventListener('click',     () => { this.close(); this.onSubmit?.(true);  });
@@ -11385,27 +14355,15 @@ class AttachModal extends Modal {
       text: '📎 Attach Files or Folders',
       cls: 'ai-attach-title'
     });
-    title.style.textAlign  = 'center';
-    title.style.margin     = '0 0 16px 0';
-    title.style.fontSize   = '18px';
-    title.style.fontWeight = '600';
+    title.addClass('aip-s917701f4');
 
     // ── Tab bar: Files | Folders | Images ─────────────────────────────────
     const tabBar = contentEl.createDiv({ cls: 'ai-attach-tab-bar' });
-    tabBar.style.display        = 'flex';
-    tabBar.style.gap            = '8px';
-    tabBar.style.marginBottom   = '14px';
+    tabBar.addClass('aip-s23e80944');
 
     const makeTab = (label, tabKey) => {
       const btn = tabBar.createEl('button', { text: label });
-      btn.style.flex         = '1';
-      btn.style.padding      = '8px 0';
-      btn.style.borderRadius = '6px';
-      btn.style.border       = '1px solid var(--background-modifier-border)';
-      btn.style.cursor       = 'pointer';
-      btn.style.fontSize     = '14px';
-      btn.style.fontWeight   = '600';
-      btn.style.transition   = 'background 0.15s';
+      btn.addClass('aip-sc2f61c13');
       return btn;
     };
 
@@ -11417,15 +14375,15 @@ class AttachModal extends Modal {
 
     const applyTabStyles = () => {
       allTabs.forEach(t => {
-        t.style.background = 'var(--background-secondary)';
-        t.style.color      = 'var(--text-muted)';
+        aipSet(t, 'background', 'var(--background-secondary)');
+        aipSet(t, 'color', 'var(--text-muted)');
       });
       const activeEl = this.activeTab === 'files' ? filesTab
                      : this.activeTab === 'folders' ? foldersTab
                      : imagesTab;
       if (activeEl) {
-        activeEl.style.background = 'var(--interactive-accent)';
-        activeEl.style.color      = 'var(--text-on-accent)';
+        aipSet(activeEl, 'background', 'var(--interactive-accent)');
+        aipSet(activeEl, 'color', 'var(--text-on-accent)');
       }
     };
     applyTabStyles();
@@ -11434,16 +14392,12 @@ class AttachModal extends Modal {
     // Lets the user choose how much of each file to send to the AI.
     // The file name is always included regardless of the choice.
     const scopeRow = contentEl.createDiv({ cls: 'ai-attach-scope-row' });
-    scopeRow.style.display        = 'flex';
-    scopeRow.style.alignItems     = 'center';
-    scopeRow.style.gap            = '6px';
-    scopeRow.style.marginBottom   = '12px';
+    scopeRow.addClass('aip-s3d87f904');
+    aipSet(scopeRow, 'display', 'flex');
 
     const scopeLabel = scopeRow.createEl('span');
     scopeLabel.textContent      = 'Content scope:';
-    scopeLabel.style.fontSize   = '12px';
-    scopeLabel.style.color      = 'var(--text-muted)';
-    scopeLabel.style.flexShrink = '0';
+    scopeLabel.addClass('aip-seecd5709');
 
     const scopeOptions = [
       { value: 'full',     label: 'Full (body + metadata)' },
@@ -11452,18 +14406,14 @@ class AttachModal extends Modal {
     ];
 
     const scopeBtnGroup = scopeRow.createDiv({ cls: 'ai-attach-scope-group' });
-    scopeBtnGroup.style.display       = 'flex';
-    scopeBtnGroup.style.flex          = '1';
-    scopeBtnGroup.style.borderRadius  = '6px';
-    scopeBtnGroup.style.overflow      = 'hidden';
-    scopeBtnGroup.style.border        = '1px solid var(--background-modifier-border)';
+    scopeBtnGroup.addClass('aip-s4e78c5f9');
 
     const applyScopeBtnStyles = () => {
       scopeBtnGroup.querySelectorAll('.ai-scope-btn').forEach(b => {
         const isActive = b.dataset.scope === this.contentScope;
-        b.style.background = isActive ? 'var(--interactive-accent)' : 'var(--background-secondary)';
-        b.style.color      = isActive ? 'var(--text-on-accent)' : 'var(--text-muted)';
-        b.style.fontWeight = isActive ? '600' : '400';
+        aipSet(b, 'background', isActive ? 'var(--interactive-accent)' : 'var(--background-secondary)');
+        aipSet(b, 'color', isActive ? 'var(--text-on-accent)' : 'var(--text-muted)');
+        aipSet(b, 'fontWeight', isActive ? '600' : '400');
       });
     };
 
@@ -11471,13 +14421,7 @@ class AttachModal extends Modal {
       const btn = scopeBtnGroup.createEl('button', { cls: 'ai-scope-btn' });
       btn.textContent       = label;
       btn.dataset.scope     = value;
-      btn.style.flex        = '1';
-      btn.style.padding     = '5px 4px';
-      btn.style.border      = 'none';
-      btn.style.borderRight = '1px solid var(--background-modifier-border)';
-      btn.style.cursor      = 'pointer';
-      btn.style.fontSize    = '11px';
-      btn.style.transition  = 'background 0.12s';
+      btn.addClass('aip-sef44fdd9');
       btn.title             = value === 'full'
         ? 'Send file body and frontmatter metadata to the AI (file name always included)'
         : value === 'body'
@@ -11496,7 +14440,7 @@ class AttachModal extends Modal {
 
     // Hide scope selector on the Images tab (it only applies to text files)
     const updateScopeRowVisibility = () => {
-      scopeRow.style.display = this.activeTab === 'images' ? 'none' : 'flex';
+      aipSet(scopeRow, 'display', this.activeTab === 'images' ? 'none' : 'flex');
     };
 
     // ── Search bar (hidden on Images tab) ────────────────────────────────
@@ -11505,29 +14449,16 @@ class AttachModal extends Modal {
       type: 'text',
       placeholder: '🔍 Search...'
     });
-    searchInput.style.width           = '100%';
-    searchInput.style.padding         = '10px 14px';
-    searchInput.style.borderRadius    = '8px';
-    searchInput.style.border          = '1px solid var(--background-modifier-border)';
-    searchInput.style.backgroundColor = 'var(--background-secondary)';
-    searchInput.style.color           = 'var(--text-normal)';
-    searchInput.style.fontSize        = '14px';
-    searchInput.style.marginBottom    = '12px';
+    searchInput.addClass('aip-s45d9a5d8');
 
     // ── List container (files/folders) ────────────────────────────────────
     const container = contentEl.createDiv({ cls: 'ai-file-list-container' });
-    container.style.maxHeight       = '280px';
-    container.style.overflowY       = 'auto';
-    container.style.border          = '1px solid var(--background-modifier-border)';
-    container.style.borderRadius    = '8px';
-    container.style.padding         = '8px';
-    container.style.backgroundColor = 'var(--background-secondary)';
-    container.style.marginBottom    = '14px';
+    container.addClass('aip-seac6c7e0');
 
     // ── Images panel (hidden unless Images tab is active) ─────────────────
     const imagesPanel = contentEl.createDiv({ cls: 'ai-images-panel' });
-    imagesPanel.style.display       = 'none';
-    imagesPanel.style.marginBottom  = '14px';
+    imagesPanel.addClass('aip-s95d2a56f');
+    aipSet(imagesPanel, 'display', 'none');
 
     // Image extensions considered as vault images
     const IMAGE_EXTS = new Set(['png','jpg','jpeg','gif','webp','bmp','svg','avif']);
@@ -11583,98 +14514,54 @@ class AttachModal extends Modal {
         empty.textContent   = allVaultImages.length === 0
           ? 'No image files found in your vault.'
           : 'No images match your search.';
-        empty.style.color     = 'var(--text-muted)';
-        empty.style.fontSize  = '12px';
-        empty.style.textAlign = 'center';
-        empty.style.margin    = '8px 0';
+        empty.addClass('aip-s234ef9df');
         return;
       }
 
       // Scrollable list of vault images
       const listWrap = container.createDiv({ cls: 'ai-vault-img-list' });
-      listWrap.style.maxHeight       = '180px';
-      listWrap.style.overflowY       = 'auto';
-      listWrap.style.border          = '1px solid var(--background-modifier-border)';
-      listWrap.style.borderRadius    = '8px';
-      listWrap.style.background      = 'var(--background-secondary)';
-      listWrap.style.padding         = '4px';
-      listWrap.style.display         = 'flex';
-      listWrap.style.flexDirection   = 'column';
-      listWrap.style.gap             = '2px';
+      listWrap.addClass('aip-s30d3bce4');
 
       filtered.forEach(tfile => {
         const alreadyAdded = !!this.selectedImages.find(i => i.name === tfile.name);
 
         const row = listWrap.createDiv({ cls: 'ai-vault-img-row' });
-        row.style.display       = 'flex';
-        row.style.alignItems    = 'center';
-        row.style.gap           = '8px';
-        row.style.padding       = '6px 8px';
-        row.style.borderRadius  = '6px';
-        row.style.cursor        = alreadyAdded ? 'default' : 'pointer';
-        row.style.transition    = 'background 0.1s';
-        row.style.background    = alreadyAdded ? 'rgba(var(--interactive-accent-rgb),0.10)' : 'transparent';
-        row.style.opacity       = alreadyAdded ? '0.6' : '1';
+        row.addClass('aip-s62fd8c88');
+        aipSet(row, 'cursor', alreadyAdded ? 'default' : 'pointer');
+        aipSet(row, 'background', alreadyAdded ? 'rgba(var(--interactive-accent-rgb),0.10)' : 'transparent');
+        aipSet(row, 'opacity', alreadyAdded ? '0.6' : '1');
 
         if (!alreadyAdded) {
-          row.addEventListener('mouseenter', () => row.style.background = 'var(--background-modifier-hover)');
-          row.addEventListener('mouseleave', () => row.style.background = 'transparent');
+          row.addEventListener('mouseenter', () => aipSet(row, 'background', 'var(--background-modifier-hover)'));
+          row.addEventListener('mouseleave', () => aipSet(row, 'background', 'transparent'));
         }
 
         // Thumbnail preview using vault resource path
         const previewImg = row.createEl('img');
         previewImg.src             = this.app.vault.getResourcePath(tfile);
-        previewImg.style.width     = '36px';
-        previewImg.style.height    = '36px';
-        previewImg.style.objectFit = 'cover';
-        previewImg.style.borderRadius = '4px';
-        previewImg.style.border    = '1px solid var(--background-modifier-border)';
-        previewImg.style.flexShrink = '0';
-        previewImg.style.background = 'var(--background-primary)';
+        previewImg.addClass('aip-s1915e455');
 
         // File info column
         const infoCol = row.createDiv();
-        infoCol.style.flex        = '1';
-        infoCol.style.minWidth    = '0';
+        infoCol.addClass('aip-sddfb4a8a');
 
         const nameSpan = infoCol.createEl('div');
         nameSpan.textContent      = tfile.name;
-        nameSpan.style.fontSize   = '13px';
-        nameSpan.style.fontWeight = '500';
-        nameSpan.style.color      = 'var(--text-normal)';
-        nameSpan.style.overflow   = 'hidden';
-        nameSpan.style.textOverflow = 'ellipsis';
-        nameSpan.style.whiteSpace = 'nowrap';
+        nameSpan.addClass('aip-sa3ce1fdf');
 
         const pathSpan = infoCol.createEl('div');
         pathSpan.textContent    = tfile.parent?.path || '/';
-        pathSpan.style.fontSize = '11px';
-        pathSpan.style.color    = 'var(--text-muted)';
-        pathSpan.style.overflow = 'hidden';
-        pathSpan.style.textOverflow = 'ellipsis';
-        pathSpan.style.whiteSpace   = 'nowrap';
+        pathSpan.addClass('aip-sbcb29e65');
 
         // Add button or ✓ badge
         if (alreadyAdded) {
           const badge = row.createEl('span');
           badge.textContent      = '✓ Added';
-          badge.style.fontSize   = '11px';
-          badge.style.color      = 'var(--interactive-accent)';
-          badge.style.fontWeight = '600';
-          badge.style.flexShrink = '0';
+          badge.addClass('aip-sd31629f');
         } else {
           const addBtn = row.createEl('button');
           addBtn.textContent         = '+ Add';
-          addBtn.style.padding       = '3px 10px';
-          addBtn.style.borderRadius  = '5px';
-          addBtn.style.border        = '1px solid var(--interactive-accent)';
-          addBtn.style.background    = 'transparent';
-          addBtn.style.color         = 'var(--interactive-accent)';
-          addBtn.style.fontSize      = '12px';
-          addBtn.style.cursor        = 'pointer';
-          addBtn.style.fontWeight    = '600';
-          addBtn.style.flexShrink    = '0';
-          addBtn.style.whiteSpace    = 'nowrap';
+          addBtn.addClass('aip-s3453d052');
 
           const doAdd = (e) => {
             e.stopPropagation();
@@ -11691,38 +14578,24 @@ class AttachModal extends Modal {
 
       // ── Drop zone (device files) ─────────────────────────────────────────
       const dropZone = imagesPanel.createDiv({ cls: 'ai-img-dropzone' });
-      dropZone.style.border        = '2px dashed var(--interactive-accent)';
-      dropZone.style.borderRadius  = '10px';
-      dropZone.style.padding       = '20px';
-      dropZone.style.textAlign     = 'center';
-      dropZone.style.cursor        = 'pointer';
-      dropZone.style.background    = 'rgba(var(--interactive-accent-rgb),0.05)';
-      dropZone.style.marginBottom  = '12px';
-      dropZone.style.transition    = 'background 0.15s';
+      dropZone.addClass('aip-s1670c5c1');
+      aipSet(dropZone, 'background', 'rgba(var(--interactive-accent-rgb),0.05)');
 
       const dzIcon = dropZone.createDiv();
       setIcon(dzIcon, 'image-plus');
-      dzIcon.style.display        = 'flex';
-      dzIcon.style.justifyContent = 'center';
-      dzIcon.style.marginBottom   = '6px';
-      dzIcon.style.opacity        = '0.7';
+      dzIcon.addClass('aip-s71404bbb');
 
       const dzLabel = dropZone.createEl('p');
-      dzLabel.style.margin     = '0 0 4px';
-      dzLabel.style.color      = 'var(--text-normal)';
-      dzLabel.style.fontSize   = '14px';
-      dzLabel.style.fontWeight = '600';
+      dzLabel.addClass('aip-se23b5555');
       dzLabel.textContent      = 'Click or drop images from your device';
 
       const dzSub = dropZone.createEl('p');
-      dzSub.style.margin    = '0';
-      dzSub.style.color     = 'var(--text-muted)';
-      dzSub.style.fontSize  = '12px';
+      dzSub.addClass('aip-s94c0dd22');
       dzSub.textContent     = 'PNG, JPG, GIF, WebP — multiple allowed';
 
       // Hidden file input
       const fileInput = dropZone.createEl('input', { type: 'file' });
-      fileInput.style.display = 'none';
+      fileInput.addClass('aip-s12a59c06');
       fileInput.accept        = 'image/png,image/jpeg,image/gif,image/webp';
       fileInput.multiple      = true;
 
@@ -11745,53 +14618,39 @@ class AttachModal extends Modal {
       fileInput.addEventListener('change', () => loadDeviceFiles(fileInput.files));
       dropZone.addEventListener('dragover', (e) => {
         e.preventDefault();
-        dropZone.style.background = 'rgba(var(--interactive-accent-rgb),0.12)';
+        aipSet(dropZone, 'background', 'rgba(var(--interactive-accent-rgb),0.12)');
       });
       dropZone.addEventListener('dragleave', () => {
-        dropZone.style.background = 'rgba(var(--interactive-accent-rgb),0.05)';
+        aipSet(dropZone, 'background', 'rgba(var(--interactive-accent-rgb),0.05)');
       });
       dropZone.addEventListener('drop', (e) => {
         e.preventDefault();
-        dropZone.style.background = 'rgba(var(--interactive-accent-rgb),0.05)';
+        aipSet(dropZone, 'background', 'rgba(var(--interactive-accent-rgb),0.05)');
         loadDeviceFiles(e.dataTransfer.files);
       });
 
       // ── Vault image picker ───────────────────────────────────────────────
       const vaultSection = imagesPanel.createDiv({ cls: 'ai-vault-img-section' });
-      vaultSection.style.marginBottom = '12px';
+      vaultSection.addClass('aip-sd02f232d');
 
       // Section header row
       const vaultHeader = vaultSection.createDiv();
-      vaultHeader.style.display        = 'flex';
-      vaultHeader.style.alignItems     = 'center';
-      vaultHeader.style.gap            = '8px';
-      vaultHeader.style.marginBottom   = '8px';
+      vaultHeader.addClass('aip-s467f2841');
 
       const vaultHeaderIcon = vaultHeader.createSpan();
       setIcon(vaultHeaderIcon, 'vault');
-      vaultHeaderIcon.style.display    = 'inline-flex';
-      vaultHeaderIcon.style.opacity    = '0.7';
-      vaultHeaderIcon.style.flexShrink = '0';
+      vaultHeaderIcon.addClass('aip-s49ce525c');
 
       const vaultHeaderLabel = vaultHeader.createEl('span');
       vaultHeaderLabel.textContent  = 'From your vault';
-      vaultHeaderLabel.style.fontSize   = '13px';
-      vaultHeaderLabel.style.fontWeight = '600';
-      vaultHeaderLabel.style.color      = 'var(--text-muted)';
-      vaultHeaderLabel.style.flex       = '1';
+      vaultHeaderLabel.addClass('aip-s3d12bfca');
 
       // Search box — wired to renderVaultList only (not the full panel)
       // so the input element is never destroyed while the user is typing,
       // preventing mobile keyboards from dismissing on every keystroke.
       const vaultSearch = vaultHeader.createEl('input', { type: 'text', placeholder: '🔍 Search images…' });
       vaultSearch.value            = vaultSearchTerm;
-      vaultSearch.style.padding    = '5px 10px';
-      vaultSearch.style.borderRadius = '6px';
-      vaultSearch.style.border     = '1px solid var(--background-modifier-border)';
-      vaultSearch.style.background = 'var(--background-secondary)';
-      vaultSearch.style.color      = 'var(--text-normal)';
-      vaultSearch.style.fontSize   = '12px';
-      vaultSearch.style.width      = '150px';
+      vaultSearch.addClass('aip-s1e4fcc02');
 
       // Persistent container for the filtered list — only this div is cleared
       // and rebuilt on each keystroke, not the whole panel.
@@ -11809,65 +14668,27 @@ class AttachModal extends Modal {
       if (this.selectedImages.length > 0) {
         const gridLabel = imagesPanel.createEl('div');
         gridLabel.textContent      = `Selected (${this.selectedImages.length})`;
-        gridLabel.style.fontSize   = '12px';
-        gridLabel.style.fontWeight = '600';
-        gridLabel.style.color      = 'var(--text-muted)';
-        gridLabel.style.marginBottom = '6px';
+        gridLabel.addClass('aip-s6ea441bb');
 
         const grid = imagesPanel.createDiv({ cls: 'ai-img-grid' });
-        grid.style.display             = 'grid';
-        grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(90px, 1fr))';
-        grid.style.gap                 = '10px';
-        grid.style.maxHeight           = '160px';
-        grid.style.overflowY           = 'auto';
-        grid.style.border              = '1px solid var(--background-modifier-border)';
-        grid.style.borderRadius        = '8px';
-        grid.style.padding             = '10px';
-        grid.style.background          = 'var(--background-secondary)';
+        grid.addClass('aip-s2cba37a1');
 
         this.selectedImages.forEach((img, idx) => {
           const cell = grid.createDiv({ cls: 'ai-img-cell' });
-          cell.style.position     = 'relative';
-          cell.style.borderRadius = '6px';
-          cell.style.overflow     = 'hidden';
-          cell.style.border       = '1px solid var(--background-modifier-border)';
-          cell.style.background   = 'var(--background-primary)';
+          cell.addClass('aip-s73fd618');
 
           const thumb = cell.createEl('img');
           thumb.src              = img.dataUrl;
-          thumb.style.width      = '100%';
-          thumb.style.height     = '70px';
-          thumb.style.objectFit  = 'cover';
-          thumb.style.display    = 'block';
+          thumb.addClass('aip-sf15eee40');
 
           const nameEl = cell.createEl('p');
           nameEl.textContent        = img.name;
-          nameEl.style.margin       = '0';
-          nameEl.style.padding      = '3px 4px';
-          nameEl.style.fontSize     = '10px';
-          nameEl.style.color        = 'var(--text-muted)';
-          nameEl.style.overflow     = 'hidden';
-          nameEl.style.textOverflow = 'ellipsis';
-          nameEl.style.whiteSpace   = 'nowrap';
+          nameEl.addClass('aip-s485fc97a');
 
           // Remove button
           const rm = cell.createEl('button');
           rm.textContent          = '✕';
-          rm.style.position       = 'absolute';
-          rm.style.top            = '3px';
-          rm.style.right          = '3px';
-          rm.style.background     = 'rgba(0,0,0,0.55)';
-          rm.style.color          = '#fff';
-          rm.style.border         = 'none';
-          rm.style.borderRadius   = '50%';
-          rm.style.width          = '18px';
-          rm.style.height         = '18px';
-          rm.style.cursor         = 'pointer';
-          rm.style.fontSize       = '10px';
-          rm.style.display        = 'flex';
-          rm.style.alignItems     = 'center';
-          rm.style.justifyContent = 'center';
-          rm.style.lineHeight     = '1';
+          rm.addClass('aip-sd4356df');
           rm.addEventListener('click', (e) => {
             e.stopPropagation();
             this.selectedImages.splice(idx, 1);
@@ -11879,37 +14700,19 @@ class AttachModal extends Modal {
 
     // ── Button row ────────────────────────────────────────────────────────
     const buttonRow = contentEl.createDiv({ cls: 'ai-attach-btn-row' });
-    buttonRow.style.display        = 'flex';
-    buttonRow.style.justifyContent = 'center';
-    buttonRow.style.gap            = '12px';
-    buttonRow.style.marginTop      = '16px';
+    buttonRow.addClass('aip-sef55362d');
 
     const sendSel = buttonRow.createEl('button', {
       text: '📎 Attach Selected',
       cls: 'ai-attach-send-btn'
     });
-    sendSel.style.padding         = '10px 24px';
-    sendSel.style.borderRadius    = '8px';
-    sendSel.style.border          = 'none';
-    sendSel.style.backgroundColor = 'var(--interactive-accent)';
-    sendSel.style.color           = 'var(--text-on-accent)';
-    sendSel.style.cursor          = 'pointer';
-    sendSel.style.fontSize        = '14px';
-    sendSel.style.fontWeight      = '600';
-    sendSel.style.minWidth        = '140px';
+    sendSel.addClass('aip-s6c752104');
 
     const cancel = buttonRow.createEl('button', {
       text: 'Cancel',
       cls: 'ai-attach-cancel-btn'
     });
-    cancel.style.padding         = '10px 24px';
-    cancel.style.borderRadius    = '8px';
-    cancel.style.border          = '1px solid var(--background-modifier-border)';
-    cancel.style.backgroundColor = 'transparent';
-    cancel.style.color           = 'var(--text-normal)';
-    cancel.style.cursor          = 'pointer';
-    cancel.style.fontSize        = '14px';
-    cancel.style.minWidth        = '140px';
+    cancel.addClass('aip-s465a5be');
 
     // ── Helpers ───────────────────────────────────────────────────────────
 
@@ -11934,23 +14737,13 @@ class AttachModal extends Modal {
     const renderFileRow = (f) => {
       const isActive = this.activeFilePath && f.path === this.activeFilePath;
       const row = container.createDiv({ cls: 'ai-file-row' });
-      row.style.display         = 'flex';
-      row.style.alignItems      = 'center';
-      row.style.padding         = '10px 12px';
-      row.style.borderRadius    = '6px';
-      row.style.marginBottom    = '6px';
-      row.style.backgroundColor = 'var(--background-primary)';
-      row.style.border          = '1px solid var(--background-modifier-border)';
-      row.style.cursor          = 'pointer';
+      row.addClass('aip-s738981aa');
 
       const cbWrap = row.createDiv({ cls: 'ai-checkbox-container' });
-      cbWrap.style.marginRight = '12px';
-      cbWrap.style.flexShrink  = '0';
+      cbWrap.addClass('aip-sc64cbc5e');
 
       const cb = cbWrap.createEl('input', { type: 'checkbox', cls: 'ai-file-checkbox' });
-      cb.style.width  = '18px';
-      cb.style.height = '18px';
-      cb.style.cursor = 'pointer';
+      cb.addClass('aip-sdd49706');
       cb.checked = this.selected.has(f.path);
 
       cb.addEventListener('change', (e) => {
@@ -11959,39 +14752,23 @@ class AttachModal extends Modal {
       });
 
       const info     = row.createDiv({ cls: 'ai-file-info' });
-      info.style.flex     = '1';
-      info.style.minWidth = '0';
+      info.addClass('aip-sddfb4a8a');
 
       const nameRow = info.createDiv();
-      nameRow.style.display    = 'flex';
-      nameRow.style.alignItems = 'center';
-      nameRow.style.gap        = '6px';
-      nameRow.style.marginBottom = '2px';
+      nameRow.addClass('aip-scace22ad');
 
       const nameEl = nameRow.createEl('div', { text: f.basename, cls: 'ai-file-name' });
-      nameEl.style.fontWeight    = '600';
-      nameEl.style.fontSize      = '14px';
-      nameEl.style.color         = isActive ? 'var(--text-accent)' : 'var(--text-normal)';
-      nameEl.style.whiteSpace    = 'nowrap';
-      nameEl.style.overflow      = 'hidden';
-      nameEl.style.textOverflow  = 'ellipsis';
+      nameEl.addClass('aip-sf457d4c4');
+      aipSet(nameEl, 'color', isActive ? 'var(--text-accent)' : 'var(--text-normal)');
 
       if (isActive) {
         const badge = nameRow.createEl('span', { text: 'opened' });
-        badge.style.fontSize      = '10px';
-        badge.style.padding       = '1px 5px';
-        badge.style.borderRadius  = '4px';
-        badge.style.flexShrink    = '0';
-        badge.style.letterSpacing = '0.03em';
-        badge.style.color         = 'var(--text-muted)'
+        badge.addClass('aip-s16b5b9b8');
+        aipSet(badge, 'color', 'var(--text-muted)');
       }
 
       const pathEl = info.createEl('div', { text: f.path, cls: 'ai-file-path' });
-      pathEl.style.fontSize     = '12px';
-      pathEl.style.color        = 'var(--text-muted)';
-      pathEl.style.whiteSpace   = 'nowrap';
-      pathEl.style.overflow     = 'hidden';
-      pathEl.style.textOverflow = 'ellipsis';
+      pathEl.addClass('aip-s3811f9c8');
 
       row.addEventListener('click', (e) => {
         if (e.target.type !== 'checkbox') {
@@ -12006,23 +14783,13 @@ class AttachModal extends Modal {
       const filesInside = getFilesInFolder(folder.path);
 
       const row = container.createDiv({ cls: 'ai-folder-row' });
-      row.style.display         = 'flex';
-      row.style.alignItems      = 'center';
-      row.style.padding         = '10px 12px';
-      row.style.borderRadius    = '6px';
-      row.style.marginBottom    = '6px';
-      row.style.backgroundColor = 'var(--background-primary)';
-      row.style.border          = '1px solid var(--background-modifier-border)';
-      row.style.cursor          = 'pointer';
+      row.addClass('aip-s738981aa');
 
       const cbWrap = row.createDiv({ cls: 'ai-checkbox-container' });
-      cbWrap.style.marginRight = '12px';
-      cbWrap.style.flexShrink  = '0';
+      cbWrap.addClass('aip-sc64cbc5e');
 
       const cb = cbWrap.createEl('input', { type: 'checkbox', cls: 'ai-folder-checkbox' });
-      cb.style.width  = '18px';
-      cb.style.height = '18px';
-      cb.style.cursor = 'pointer';
+      cb.addClass('aip-sdd49706');
       cb.checked = this.selectedFolders.has(folder.path);
 
       cb.addEventListener('change', (e) => {
@@ -12033,30 +14800,19 @@ class AttachModal extends Modal {
       });
 
       const info     = row.createDiv({ cls: 'ai-folder-info' });
-      info.style.flex     = '1';
-      info.style.minWidth = '0';
+      info.addClass('aip-sddfb4a8a');
 
       const nameEl = info.createEl('div', {
         text: `📁 ${folder.name || folder.path}`,
         cls: 'ai-folder-name'
       });
-      nameEl.style.fontWeight   = '600';
-      nameEl.style.fontSize     = '14px';
-      nameEl.style.color        = 'var(--text-normal)';
-      nameEl.style.marginBottom = '2px';
-      nameEl.style.whiteSpace   = 'nowrap';
-      nameEl.style.overflow     = 'hidden';
-      nameEl.style.textOverflow = 'ellipsis';
+      nameEl.addClass('aip-sdfd7379c');
 
       const metaEl = info.createEl('div', {
         text: `${folder.path}  ·  ${filesInside.length} markdown file${filesInside.length !== 1 ? 's' : ''}`,
         cls: 'ai-folder-meta'
       });
-      metaEl.style.fontSize     = '12px';
-      metaEl.style.color        = 'var(--text-muted)';
-      metaEl.style.whiteSpace   = 'nowrap';
-      metaEl.style.overflow     = 'hidden';
-      metaEl.style.textOverflow = 'ellipsis';
+      metaEl.addClass('aip-s3811f9c8');
 
       row.addEventListener('click', (e) => {
         if (e.target.type !== 'checkbox') {
@@ -12093,10 +14849,7 @@ class AttachModal extends Modal {
             cls: 'ai-empty-files',
             text: term ? 'No files match your search' : 'No markdown files found'
           });
-          empty.style.textAlign = 'center';
-          empty.style.padding   = '40px 20px';
-          empty.style.color     = 'var(--text-muted)';
-          empty.style.fontSize  = '14px';
+          empty.addClass('aip-sffc751b2');
           return;
         }
 
@@ -12114,10 +14867,7 @@ class AttachModal extends Modal {
             cls: 'ai-empty-folders',
             text: term ? 'No folders match your search' : 'No folders found'
           });
-          empty.style.textAlign = 'center';
-          empty.style.padding   = '40px 20px';
-          empty.style.color     = 'var(--text-muted)';
-          empty.style.fontSize  = '14px';
+          empty.addClass('aip-sffc751b2');
           return;
         }
 
@@ -12128,9 +14878,9 @@ class AttachModal extends Modal {
     // ── Helper: show/hide panels based on active tab ───────────────────────
     const showActivePanel = () => {
       const isImages = this.activeTab === 'images';
-      searchRow.style.display    = isImages ? 'none' : '';
-      container.style.display    = isImages ? 'none' : '';
-      imagesPanel.style.display  = isImages ? '' : 'none';
+      aipSet(searchRow, 'display', isImages ? 'none' : '');
+      aipSet(container, 'display', isImages ? 'none' : '');
+      aipSet(imagesPanel, 'display', isImages ? '' : 'none');
       if (isImages) renderImagesPanel();
       // Swap button label
       sendSel.textContent = isImages ? '🖼 Attach Images' : '📎 Attach Selected';
@@ -12337,19 +15087,19 @@ class InNoteAIInteractions {
     
     const menu = document.createElement('div');
     menu.className = 'ai-floating-menu';
-    menu.style.position = 'fixed';
-    menu.style.top = (coords.top - 50) + 'px';
-    menu.style.left = coords.left + 'px';
-    menu.style.zIndex = '1000';
-    menu.style.display = 'flex';
-    menu.style.gap = '8px';
-    menu.style.padding = '8px';
-    menu.style.background = 'var(--background-primary)';
+    aipSet(menu, 'position', 'fixed');
+    aipSet(menu, 'top', (coords.top - 50) + 'px');
+    aipSet(menu, 'left', coords.left + 'px');
+    aipSet(menu, 'zIndex', '1000');
+    aipSet(menu, 'display', 'flex');
+    aipSet(menu, 'gap', '8px');
+    aipSet(menu, 'padding', '8px');
+    aipSet(menu, 'background', 'var(--background-primary)');
     menu.style.border = '1px solid var(--background-modifier-border)';
-    menu.style.borderRadius = '30px';
-    menu.style.boxShadow = '0 4px 20px rgba(0,0,0,0.2)';
-    menu.style.backdropFilter = 'blur(10px)';
-    menu.style.animation = 'ai-float-in 0.2s ease';
+    aipSet(menu, 'borderRadius', '30px');
+    aipSet(menu, 'boxShadow', '0 4px 20px rgba(0,0,0,0.2)');
+    aipSet(menu, 'backdropFilter', 'blur(10px)');
+    aipSet(menu, 'animation', 'ai-float-in 0.2s ease');
     
     const buttons = [
       { icon: '🤖', title: 'Ask AI', action: () => this.askAboutSelection(editor, editor.getSelection()) },
@@ -12364,27 +15114,17 @@ class InNoteAIInteractions {
         cls: 'ai-floating-btn',
         attr: { title: btn.title }
       });
-      button.style.width = '36px';
-      button.style.height = '36px';
-      button.style.borderRadius = '50%';
-      button.style.border = 'none';
-      button.style.background = 'var(--interactive-accent)';
-      button.style.color = 'var(--text-on-accent)';
-      button.style.fontSize = '18px';
-      button.style.cursor = 'pointer';
-      button.style.transition = 'all 0.2s ease';
-      button.style.display = 'flex';
-      button.style.alignItems = 'center';
-      button.style.justifyContent = 'center';
+      button.addClass('aip-sdc325746');
+      aipSet(button, 'background', 'var(--interactive-accent)');
       
       button.addEventListener('mouseenter', () => {
-        button.style.transform = 'scale(1.1)';
-        button.style.background = 'var(--interactive-accent-hover)';
+        aipSet(button, 'transform', 'scale(1.1)');
+        aipSet(button, 'background', 'var(--interactive-accent-hover)');
       });
       
       button.addEventListener('mouseleave', () => {
-        button.style.transform = 'scale(1)';
-        button.style.background = 'var(--interactive-accent)';
+        aipSet(button, 'transform', 'scale(1)');
+        aipSet(button, 'background', 'var(--interactive-accent)');
       });
       
       button.addEventListener('click', (e) => {
@@ -12420,7 +15160,7 @@ class InNoteAIInteractions {
     this.plugin.addCommand({
       id: 'ai-ask-selection',
       name: 'Ask AI about selected text',
-      hotkeys: [{ modifiers: ['Ctrl', 'Shift'], key: 'A' }],
+      icon: this.plugin.cmdIcon('help-circle', 'circle-help'),
       editorCallback: (editor) => {
         const selection = editor.getSelection();
         if (selection && selection.trim().length > 0) {
@@ -12434,7 +15174,7 @@ class InNoteAIInteractions {
     this.plugin.addCommand({
       id: 'ai-edit-selection',
       name: 'Edit selected text with AI',
-      hotkeys: [{ modifiers: ['Ctrl', 'Shift'], key: 'E' }],
+      icon: this.plugin.cmdIcon('wand-2', 'wand-sparkles'),
       editorCallback: (editor) => {
         const selection = editor.getSelection();
         if (selection && selection.trim().length > 0) {
@@ -12448,7 +15188,7 @@ class InNoteAIInteractions {
     this.plugin.addCommand({
       id: 'ai-continue-writing',
       name: 'Continue writing from cursor',
-      hotkeys: [{ modifiers: ['Ctrl', 'Shift'], key: 'C' }],
+      icon: this.plugin.cmdIcon('pen-line', 'pencil'),
       editorCallback: (editor) => {
         const cursor = editor.getCursor();
         const line = editor.getLine(cursor.line);
@@ -12991,22 +15731,17 @@ class ChatView extends ItemView {
   async onOpen() {
     this.containerEl.empty();
     this.containerEl.addClass('ai-sidebar');
-    this.containerEl.style.direction = 'ltr';
-    this.containerEl.style.textAlign = 'left';
-    this.containerEl.style.display = 'flex';
-    this.containerEl.style.flexDirection = 'column';
-    this.containerEl.style.height = '100%';
-    this.containerEl.style.padding = '8px';
-    this.containerEl.style.gap = '8px';
-    this.containerEl.style.boxSizing = 'border-box';
+    aipSet(this.containerEl, 'direction', 'ltr');
+    aipSet(this.containerEl, 'textAlign', 'left');
+    aipSet(this.containerEl, 'display', 'flex');
+    aipSet(this.containerEl, 'flexDirection', 'column');
+    aipSet(this.containerEl, 'height', '100%');
+    aipSet(this.containerEl, 'padding', '8px');
+    aipSet(this.containerEl, 'gap', '8px');
+    aipSet(this.containerEl, 'boxSizing', 'border-box');
 
     const topBar = this.containerEl.createDiv({ cls: 'ai-top-bar' });
-    topBar.style.display = 'flex';
-    topBar.style.justifyContent = 'flex-start';
-    topBar.style.alignItems = 'center';
-    topBar.style.height = '36px';
-    topBar.style.width = '100%';
-    topBar.style.gap = '8px';
+    topBar.addClass('aip-s71f001af');
 
     // Header buttons
     this.shortcutsBtn = topBar.createEl('button', {
@@ -13048,37 +15783,27 @@ class ChatView extends ItemView {
     setIcon(this.diffReviewBtn, 'git-compare');
     this.styleButton(this.diffReviewBtn);
     this.diffReviewBtn.title = 'Reopen last diff review';
-    this.diffReviewBtn.style.display = this.plugin.lastDiffReview ? 'flex' : 'none';
+    aipSet(this.diffReviewBtn, 'display', this.plugin.lastDiffReview ? 'flex' : 'none');
 
     this.tokenCounter = topBar.createDiv({ 
       cls: 'ai-token-counter'
     });
-    this.tokenCounter.style.fontSize = '11px';
-    this.tokenCounter.style.padding = '4px 8px';
-    this.tokenCounter.style.borderRadius = '12px';
-    this.tokenCounter.style.background = 'transparent';
-    this.tokenCounter.style.color = 'var(--text-muted)';
-    this.tokenCounter.style.border = '1px solid var(--background-modifier-border)';
-    this.tokenCounter.style.display = 'flex';
-    this.tokenCounter.style.alignItems = 'center';
-    this.tokenCounter.style.justifyContent = 'center';
-    this.tokenCounter.style.gap = '4px';
-    this.tokenCounter.style.minWidth = '70px';
-    this.tokenCounter.style.height = '24px';
+    this.tokenCounter.addClass('aip-se1f2d8ea');
+    aipSet(this.tokenCounter, 'background', 'transparent');
+    aipSet(this.tokenCounter, 'color', 'var(--text-muted)');
+    aipSet(this.tokenCounter, 'display', 'flex');
     
     const tokenIcon = this.tokenCounter.createSpan();
     setIcon(tokenIcon, 'binary');
-    tokenIcon.style.display = 'flex';
+    tokenIcon.addClass('aip-sbe47ec81');
     
     const tokenText = this.tokenCounter.createSpan();
     tokenText.textContent = `0/${this.plugin.settings.max_tokens || 2048}`;
-    tokenText.style.fontSize = '1em';
-    tokenText.style.marginTop = '5px';
-    tokenText.style.fontWeight = '500';
+    tokenText.addClass('aip-sc3e5955e');
     this.updateTokenCounterVisibility();
 
     const spacer = topBar.createDiv({ cls: 'ai-top-spacer' });
-    spacer.style.flex = '1';
+    spacer.addClass('aip-s2b6a960');
 
     this.menuBtn = topBar.createEl('button', {
       cls: 'ai-menu-btn'
@@ -13149,15 +15874,7 @@ class ChatView extends ItemView {
   // Method to create chat area
   async createChatArea() {
     this.chatEl = this.containerEl.createDiv({ cls: 'ai-chat' });
-    this.chatEl.style.flex = '1';
-    this.chatEl.style.overflowY = 'auto';
-    this.chatEl.style.padding = '16px';
-    this.chatEl.style.borderRadius = '8px';
-    this.chatEl.style.background = 'var(--background-primary)';
-    this.chatEl.style.border = '1px solid var(--background-modifier-border)';
-    this.chatEl.style.margin = '4px 0';
-    this.chatEl.style.display = 'flex';
-    this.chatEl.style.flexDirection = 'column';
+    this.chatEl.addClass('aip-sa8c77c62');
 
     // MarkdownRenderer.render() turns [[wikilinks]] into <a class="internal-link">
     // anchors, but doesn't wire up click-to-open behavior on its own — without
@@ -13187,11 +15904,7 @@ class ChatView extends ItemView {
     const inputPosition = this.plugin.settings.inputPosition || 'bottom';
 
     const inputWrap = this.containerEl.createDiv({ cls: 'ai-input-wrap' });
-    inputWrap.style.position = 'relative';
-    inputWrap.style.width = '100%';
-    inputWrap.style.marginTop = 'auto';
-    inputWrap.style.paddingTop = '8px';
-    inputWrap.style.borderTop = '1px solid var(--background-modifier-border)';
+    inputWrap.addClass('aip-sf3c1aa3c');
 
     // ── Pending-attachment preview bar ────────────────────────────────────
     // Lives OUTSIDE inputWrap so it cannot affect the height of the
@@ -13204,29 +15917,18 @@ class ChatView extends ItemView {
     //   input=top    → bar inserted AFTER  inputWrap (below the compose box)
     // Either way it's a sibling of inputWrap, not a child.
     this.attachPreviewBar = this.containerEl.createDiv({ cls: 'ai-attach-preview-bar' });
-    this.attachPreviewBar.style.display     = 'none'; // flex when populated
-    this.attachPreviewBar.style.flexWrap    = 'nowrap';   // single-row, scrollable
-    this.attachPreviewBar.style.overflowX   = 'auto';
-    this.attachPreviewBar.style.overflowY   = 'hidden';
-    this.attachPreviewBar.style.alignItems  = 'center';
-    this.attachPreviewBar.style.gap         = '4px';
-    this.attachPreviewBar.style.padding     = '2px 2px';
-    this.attachPreviewBar.style.width       = 'fit-content';
-    this.attachPreviewBar.style.maxWidth    = '75%';
-    this.attachPreviewBar.style.boxSizing   = 'border-box';
-    this.attachPreviewBar.style.zIndex      = '9';
-    this.attachPreviewBar.style.background  = 'var(--background-secondary)';
+    this.attachPreviewBar.addClass('aip-sf1a29ba9');
+    aipSet(this.attachPreviewBar, 'display', 'none'); // flex when populated
     
-    this.attachPreviewBar.style.backdropFilter = 'blur(12px)';
-    this.attachPreviewBar.style.WebkitBackdropFilter = 'blur(12px)';
+    this.attachPreviewBar.addClass('aip-sef65192d');
     // Thin separator line — direction depends on position
     if (inputPosition === 'bottom') {
-      this.attachPreviewBar.style.position = 'absolute';
-      this.attachPreviewBar.style.bottom = '25px';
+      aipSet(this.attachPreviewBar, 'position', 'absolute');
+      aipSet(this.attachPreviewBar, 'bottom', '25px');
       // Move it to just before inputWrap (which was just created above)
       this.containerEl.insertBefore(this.attachPreviewBar, inputWrap);
     } else {
-      this.attachPreviewBar.style.marginTop  = '-55px';
+      aipSet(this.attachPreviewBar, 'marginTop', '-55px');
       // Leave it after inputWrap — containerEl.createDiv appended it there
     }
 
@@ -13234,23 +15936,11 @@ class ChatView extends ItemView {
     // floating EditMessageModal) — lets the user cancel back to a normal
     // new-message compose state.
     this.editingBanner = inputWrap.createDiv({ cls: 'ai-editing-banner' });
-    this.editingBanner.style.display = 'none';
-    this.editingBanner.style.position = 'absolute';
-    this.editingBanner.style.right = '-10px';
-    this.editingBanner.style.top = '4px';
-    this.editingBanner.style.alignItems = 'center';
-    this.editingBanner.style.background = 'none';
-    this.editingBanner.style.fontSize = '10px';
-    this.editingBanner.style.zIndex = '99';
-    this.editingBanner.style.width = 'auto';
+    this.editingBanner.addClass('aip-sc86457b7');
+    aipSet(this.editingBanner, 'display', 'none');
     
     const editingCancelBtn = this.editingBanner.createEl('button', { text: '×' });
-    editingCancelBtn.style.background = 'none';
-    editingCancelBtn.style.borderRadius = '4px';
-    editingCancelBtn.style.fontSize = '16px';
-    editingCancelBtn.style.cursor = 'pointer';
-    editingCancelBtn.style.color = 'var(--text-muted)';
-    editingCancelBtn.style.marginLeft = 'auto'; 
+    editingCancelBtn.addClass('aip-s386e29b0');
     editingCancelBtn.addEventListener('click', (e) => {
       e.preventDefault();
       this._cancelEditMessage();
@@ -13263,27 +15953,16 @@ class ChatView extends ItemView {
         rows: '2'
       }
     });
-    this.inputEl.style.width = '100%';
-    this.inputEl.style.resize = 'vertical';
-    this.inputEl.style.padding = '12px';
-    this.inputEl.style.paddingBottom = '60px';
-    this.inputEl.style.borderRadius = '8px';
-    this.inputEl.style.border = '1px solid var(--background-modifier-border)';
-    this.inputEl.style.background = 'var(--background-secondary)';
-    this.inputEl.style.color = 'var(--text-normal)';
-    this.inputEl.style.fontSize = '15px';
-    this.inputEl.style.minHeight = '120px';
-    this.inputEl.style.maxHeight = '300px';
-    this.inputEl.style.lineHeight = '1.5';
+    this.inputEl.addClass('aip-se812be00');
     enableSmartInputDirection(this.inputEl);   // Arabic/Hebrew type right-to-left; mixed text lays out correctly
+    this._installPasteAndDrop();
 
     this.attachBtn = inputWrap.createEl('button', { 
       cls: 'ai-attach-btn floating-btn'
     });
     this.attachBtn.createSpan({ text: '+', attr: { style: 'display:flex;align-items:center;justify-content:center;line-height:1;pointer-events:none;padding-top:5px;font-size:1.1em;' } });
     this.styleFloatingButton(this.attachBtn);
-    this.attachBtn.style.bottom = '15px';
-    this.attachBtn.style.right = '55px';
+    this.attachBtn.addClass('aip-s15befd9a');
     this.attachBtn.title = 'Attach files or folders';
 
     // ── Edit-Files toggle button ─────────────────────────────────────────
@@ -13294,17 +15973,12 @@ class ChatView extends ItemView {
       cls: 'ai-edit-mode-btn floating-btn'
     });
     this.styleFloatingButton(this.editModeBtn);
-    this.editModeBtn.style.bottom      = '18px';
-    this.editModeBtn.style.right       = '95px';     // sit to the left of attach btn
-    this.editModeBtn.style.background  = 'var(--background-secondary)';
-    this.editModeBtn.style.border      = '1px solid var(--background-modifier-border)';
-    this.editModeBtn.style.color       = 'var(--text-muted)';
-    this.editModeBtn.style.fontSize    = '11px';
-    this.editModeBtn.style.width       = '48px';
-    this.editModeBtn.style.height      = '28px';
-    this.editModeBtn.style.borderRadius = '14px';
-    this.editModeBtn.style.boxShadow   = 'none';
-    this.editModeBtn.style.display     = 'none';     // hidden until files attached
+    this.editModeBtn.addClass('aip-sc74cf401');
+    aipSet(this.editModeBtn, 'background', 'var(--background-secondary)');
+    this.editModeBtn.style.border = '1px solid var(--background-modifier-border)';
+    aipSet(this.editModeBtn, 'color', 'var(--text-muted)');
+    aipSet(this.editModeBtn, 'borderRadius', '14px');
+    aipSet(this.editModeBtn, 'display', 'none');     // hidden until files attached
     this.editModeBtn.title             = 'Toggle: Edit attached files with AI';
 
     const _refreshEditModeBtn = () => {
@@ -13312,52 +15986,30 @@ class ChatView extends ItemView {
       const pending = this.pendingAttachments || [];
       this.attachPreviewBar.empty();
       if (pending.length > 0) {
-        this.attachPreviewBar.style.display = 'flex';
+        aipSet(this.attachPreviewBar, 'display', 'flex');
 
         // Static paperclip label — plain text, no colour
         const label = this.attachPreviewBar.createEl('span');
         label.textContent      = '📎';
-        label.style.fontSize   = '12px';
-        label.style.flexShrink = '0';
-        label.style.color      = 'var(--text-muted)';
-        label.style.marginRight = '2px';
+        label.addClass('aip-sd73a50f7');
 
         // One pill per attachment — plain border, no background fill
         pending.forEach((att, idx) => {
           const pill = this.attachPreviewBar.createDiv();
-          pill.style.display       = 'inline-flex';
-          pill.style.alignItems    = 'center';
-          pill.style.gap           = '3px';
-          pill.style.padding       = '0px 5px 0px 7px';
-          pill.style.borderRadius  = '4px';
-          pill.style.border        = '1px solid var(--background-modifier-border)';
-          pill.style.background    = 'var(--background-primary)';
-          pill.style.fontSize      = '12px';
-          pill.style.lineHeight    = '20px';
-          pill.style.color         = 'var(--text-normal)';
-          pill.style.maxWidth      = '180px';
-          pill.style.whiteSpace    = 'nowrap';
+          pill.addClass('aip-s1af318ff');
           pill.title               = att.name || 'file';
 
           const nameSpan = pill.createEl('span');
           nameSpan.textContent      = att.name || 'file';
-          nameSpan.style.overflow   = 'hidden';
-          nameSpan.style.textOverflow = 'ellipsis';
+          nameSpan.addClass('aip-sfd01640c');
 
           const xBtn = pill.createEl('button');
           xBtn.textContent             = '×';
           xBtn.title                   = 'Remove';
-          xBtn.style.background        = 'none';
-          xBtn.style.border            = 'none';
-          xBtn.style.cursor            = 'pointer';
-          xBtn.style.padding           = '0';
-          xBtn.style.fontSize          = '12px';
-          xBtn.style.lineHeight        = '1';
-          xBtn.style.color             = 'var(--text-muted)';
-          xBtn.style.flexShrink        = '0';
-          xBtn.style.marginLeft        = '1px';
-          xBtn.addEventListener('mouseenter', () => { xBtn.style.color = 'var(--text-normal)'; });
-          xBtn.addEventListener('mouseleave', () => { xBtn.style.color = 'var(--text-muted)'; });
+          xBtn.addClass('aip-s1d162cc2');
+          aipSet(xBtn, 'color', 'var(--text-muted)');
+          xBtn.addEventListener('mouseenter', () => { aipSet(xBtn, 'color', 'var(--text-normal)'); });
+          xBtn.addEventListener('mouseleave', () => { aipSet(xBtn, 'color', 'var(--text-muted)'); });
           xBtn.addEventListener('click', (e) => {
             e.preventDefault();
             const removed = this.pendingAttachments.splice(idx, 1)[0];
@@ -13377,22 +16029,22 @@ class ChatView extends ItemView {
           });
         });
       } else {
-        this.attachPreviewBar.style.display = 'none';
+        aipSet(this.attachPreviewBar, 'display', 'none');
       }
 
       const hasFiles = this._pendingEditFiles.length > 0;
-      this.editModeBtn.style.display = hasFiles ? 'flex' : 'none';
+      aipSet(this.editModeBtn, 'display', hasFiles ? 'flex' : 'none');
       if (this.editMode && hasFiles) {
-        this.editModeBtn.style.background = 'var(--interactive-accent)';
-        this.editModeBtn.style.color      = 'var(--text-on-accent)';
-        this.editModeBtn.style.border     = 'none';
+        aipSet(this.editModeBtn, 'background', 'var(--interactive-accent)');
+        aipSet(this.editModeBtn, 'color', 'var(--text-on-accent)');
+        this.editModeBtn.style.border = 'none';
         this.editModeBtn.textContent      = '✏ Edit';
         this.inputEl.placeholder          = 'Describe the edits the AI should make to the attached files…';
         if (!this._activeGenState().isGenerating) this.sendBtn.title = 'Run AI file edits';
       } else {
-        this.editModeBtn.style.background = 'var(--background-secondary)';
-        this.editModeBtn.style.color      = 'var(--text-muted)';
-        this.editModeBtn.style.border     = '1px solid var(--background-modifier-border)';
+        aipSet(this.editModeBtn, 'background', 'var(--background-secondary)');
+        aipSet(this.editModeBtn, 'color', 'var(--text-muted)');
+        this.editModeBtn.style.border = '1px solid var(--background-modifier-border)';
         this.editModeBtn.textContent      = '✏ Edit';
         this.inputEl.placeholder          = 'Type a message… (Shift+Enter to send)';
         if (!this._activeGenState().isGenerating) this.sendBtn.title = 'Send';
@@ -13417,7 +16069,7 @@ class ChatView extends ItemView {
     });
     this.sendBtn.createSpan({ text: '➤', attr: { style: 'display:flex;align-items:center;justify-content:center;line-height:1;pointer-events:none;padding-top:5px;' } });
     this.styleFloatingButton(this.sendBtn);
-    this.sendBtn.style.bottom = '15px';
+    this.sendBtn.addClass('aip-s91ab0933');
     this.sendBtn.title = 'Send';
 
     this.sendBtn.addEventListener('click', (e) => {
@@ -13510,43 +16162,43 @@ class ChatView extends ItemView {
 
   // Helper methods for button styling
   styleButton(btn) {
-    btn.style.background = 'transparent';
+    aipSet(btn, 'background', 'transparent');
     btn.style.border = 'none';
-    btn.style.cursor = 'pointer';
-    btn.style.color = 'var(--text-normal)';
-    btn.style.padding = '4px 8px';
-    btn.style.borderRadius = '4px';
-    btn.style.width = '32px';
-    btn.style.height = '32px';
-    btn.style.display = 'flex';
-    btn.style.alignItems = 'center';
-    btn.style.justifyContent = 'center';
+    aipSet(btn, 'cursor', 'pointer');
+    aipSet(btn, 'color', 'var(--text-normal)');
+    aipSet(btn, 'padding', '4px 8px');
+    aipSet(btn, 'borderRadius', '4px');
+    aipSet(btn, 'width', '32px');
+    aipSet(btn, 'height', '32px');
+    aipSet(btn, 'display', 'flex');
+    aipSet(btn, 'alignItems', 'center');
+    aipSet(btn, 'justifyContent', 'center');
   }
 
   styleFloatingButton(btn) {
-    btn.style.position = 'absolute';
-    btn.style.width = '36px';
-    btn.style.height = '36px';
-    btn.style.borderRadius = '50%';
+    aipSet(btn, 'position', 'absolute');
+    aipSet(btn, 'width', '36px');
+    aipSet(btn, 'height', '36px');
+    aipSet(btn, 'borderRadius', '50%');
     btn.style.border = 'none';
-    btn.style.cursor = 'pointer';
-    btn.style.display = 'flex';
-    btn.style.alignItems = 'center';
-    btn.style.justifyContent = 'center';
-    btn.style.fontSize = '16px';
-    btn.style.zIndex = '100';
-    btn.style.boxShadow = '0 3px 10px rgba(0,0,0,0.2)';
-    btn.style.right = '15px';
-    btn.style.background = 'var(--interactive-accent)';
-    btn.style.color = 'var(--text-on-accent)';
+    aipSet(btn, 'cursor', 'pointer');
+    aipSet(btn, 'display', 'flex');
+    aipSet(btn, 'alignItems', 'center');
+    aipSet(btn, 'justifyContent', 'center');
+    aipSet(btn, 'fontSize', '16px');
+    aipSet(btn, 'zIndex', '100');
+    aipSet(btn, 'boxShadow', '0 3px 10px rgba(0,0,0,0.2)');
+    aipSet(btn, 'right', '15px');
+    aipSet(btn, 'background', 'var(--interactive-accent)');
+    aipSet(btn, 'color', 'var(--text-on-accent)');
     // Use setProperty with !important to override Obsidian theme button padding
-    btn.style.setProperty('padding', '0', 'important');
-    btn.style.setProperty('padding-top', '0', 'important');
-    btn.style.setProperty('padding-bottom', '0', 'important');
-    btn.style.setProperty('padding-left', '0', 'important');
-    btn.style.setProperty('padding-right', '0', 'important');
-    btn.style.setProperty('line-height', '1', 'important');
-    btn.style.setProperty('box-sizing', 'border-box', 'important');
+    aipSet(btn, 'padding', '0', true);
+    aipSet(btn, 'paddingTop', '0', true);
+    aipSet(btn, 'paddingBottom', '0', true);
+    aipSet(btn, 'paddingLeft', '0', true);
+    aipSet(btn, 'paddingRight', '0', true);
+    aipSet(btn, 'lineHeight', '1', true);
+    aipSet(btn, 'boxSizing', 'border-box', true);
   }
 
   // Method to create temporary chat
@@ -13630,14 +16282,11 @@ class ChatView extends ItemView {
     // Create or update naming indicator in the top bar
     if (!this.namingIndicator) {
       this.namingIndicator = this.containerEl.createDiv({ cls: 'ai-naming-indicator' });
-      this.namingIndicator.style.marginLeft = '8px';
-      this.namingIndicator.style.fontSize = '11px';
-      this.namingIndicator.style.color = 'var(--text-muted)';
+      this.namingIndicator.addClass('aip-s52da5b7f');
       
       const iconSpan = this.namingIndicator.createSpan();
       setIcon(iconSpan, 'loader');
-      iconSpan.style.marginRight = '4px';
-      iconSpan.style.animation = 'spin 1s linear infinite';
+      iconSpan.addClass('aip-s853caecb');
       
       const textSpan = this.namingIndicator.createSpan();
       textSpan.innerHTML = 'Naming conversation' + threeDots();
@@ -13648,7 +16297,7 @@ class ChatView extends ItemView {
         renameBtn.parentElement.insertBefore(this.namingIndicator, renameBtn.nextSibling);
       }
     }
-    this.namingIndicator.style.display = 'flex';
+    aipSet(this.namingIndicator, 'display', 'flex');
   }
 
   /**
@@ -13656,7 +16305,7 @@ class ChatView extends ItemView {
    */
   hideNamingIndicator() {
     if (this.namingIndicator) {
-      this.namingIndicator.style.display = 'none';
+      aipSet(this.namingIndicator, 'display', 'none');
     }
   }
 
@@ -13695,39 +16344,28 @@ class ChatView extends ItemView {
   _buildConversationPanel() {
     const panel = document.createElement('div');
     panel.className = 'ai-conv-panel';
-    panel.style.position = 'absolute';
-    panel.style.top = '0';
-    panel.style.right = '0';
-    panel.style.width = '60%';
-    panel.style.height = '100%';
-    panel.style.background = 'var(--background-primary)';
+    aipSet(panel, 'position', 'absolute');
+    aipSet(panel, 'top', '0');
+    aipSet(panel, 'right', '0');
+    aipSet(panel, 'width', '60%');
+    aipSet(panel, 'height', '100%');
+    aipSet(panel, 'background', 'var(--background-primary)');
     panel.style.borderLeft = '1px solid var(--background-modifier-border)';
-    panel.style.boxShadow = '-4px 0 16px rgba(0,0,0,0.15)';
-    panel.style.zIndex = '500';
-    panel.style.display = 'flex';
-    panel.style.flexDirection = 'column';
-    panel.style.overflowY = 'auto';
+    aipSet(panel, 'boxShadow', '-4px 0 16px rgba(0,0,0,0.15)');
+    aipSet(panel, 'zIndex', '500');
+    aipSet(panel, 'display', 'flex');
+    aipSet(panel, 'flexDirection', 'column');
+    aipSet(panel, 'overflowY', 'auto');
 
     // ── Header row ───────────────────────────────────────────────────────
     const header = panel.createDiv({ cls: 'ai-conv-panel-header' });
-    header.style.display = 'flex';
-    header.style.alignItems = 'center';
-    header.style.justifyContent = 'space-between';
-    header.style.padding = '12px 14px 8px';
-    header.style.borderBottom = '1px solid var(--background-modifier-border)';
-    header.style.flexShrink = '0';
+    header.addClass('aip-s96c91399');
 
     const title = header.createEl('span', { text: 'Conversations' });
-    title.style.fontWeight = '700';
-    title.style.fontSize = '14px';
+    title.addClass('aip-se117d942');
 
     const newBtn = header.createEl('button');
-    newBtn.style.background = 'transparent';
-    newBtn.style.border = 'none';
-    newBtn.style.cursor = 'pointer';
-    newBtn.style.padding = '4px';
-    newBtn.style.borderRadius = '4px';
-    newBtn.style.color = 'var(--text-muted)';
+    newBtn.addClass('aip-s47384bc8');
     newBtn.title = 'New conversation';
     setIcon(newBtn, 'plus');
     newBtn.addEventListener('click', () => {
@@ -13737,9 +16375,7 @@ class ChatView extends ItemView {
 
     // ── Session rows ─────────────────────────────────────────────────────
     const list = panel.createDiv({ cls: 'ai-conv-panel-list' });
-    list.style.flex = '1';
-    list.style.overflowY = 'auto';
-    list.style.padding = '8px 6px';
+    list.addClass('aip-s7690d2a6');
 
     this._renderPanelRows(list);
     return panel;
@@ -13761,10 +16397,7 @@ class ChatView extends ItemView {
 
     if (!sessions.length) {
       const empty = list.createEl('div', { text: 'No conversations yet' });
-      empty.style.textAlign = 'center';
-      empty.style.padding = '24px 12px';
-      empty.style.color = 'var(--text-muted)';
-      empty.style.fontSize = '13px';
+      empty.addClass('aip-se7ce82be');
       return;
     }
 
@@ -13772,43 +16405,30 @@ class ChatView extends ItemView {
       const isActive = this.plugin._sessionManager.activeId === session.id;
 
       const row = list.createDiv({ cls: 'ai-conv-panel-row' + (isActive ? ' active' : '') });
-      row.style.display = 'flex';
-      row.style.alignItems = 'center';
-      row.style.padding = '9px 8px';
-      row.style.borderRadius = '6px';
-      row.style.marginBottom = '3px';
-      row.style.cursor = 'pointer';
-      row.style.background = isActive
+      row.addClass('aip-sfbd726b0');
+      aipSet(row, 'borderRadius', '6px');
+      aipSet(row, 'background', isActive
         ? 'rgba(var(--interactive-accent-rgb), 0.12)'
-        : 'transparent';
+        : 'transparent');
       row.style.border = isActive
         ? '1px solid var(--interactive-accent)'
         : '1px solid transparent';
-      row.style.transition = 'background 0.15s';
+      row.addClass('aip-sb89830a6');
       row.addEventListener('mouseenter', () => {
-        if (!isActive) row.style.background = 'var(--background-secondary)';
+        if (!isActive) aipSet(row, 'background', 'var(--background-secondary)');
       });
       row.addEventListener('mouseleave', () => {
-        if (!isActive) row.style.background = 'transparent';
+        if (!isActive) aipSet(row, 'background', 'transparent');
       });
 
       // ── Three-dots button ──────────────────────────────────────────────
       const dotsBtn = row.createEl('button', { cls: 'ai-conv-dots' });
-      dotsBtn.style.background = 'transparent';
-      dotsBtn.style.border = 'none';
-      dotsBtn.style.cursor = 'pointer';
-      dotsBtn.style.padding = '2px 4px';
-      dotsBtn.style.borderRadius = '4px';
-      dotsBtn.style.color = 'var(--text-muted)';
-      dotsBtn.style.flexShrink = '0';
-      dotsBtn.style.marginRight = '6px';
-      dotsBtn.style.display = 'flex';
-      dotsBtn.style.alignItems = 'center';
-      dotsBtn.style.opacity = '0';
+      dotsBtn.addClass('aip-s5602c4c6');
+      aipSet(dotsBtn, 'opacity', '0');
       dotsBtn.title = 'Options';
       setIcon(dotsBtn, 'more-vertical');
-      row.addEventListener('mouseenter', () => { dotsBtn.style.opacity = '1'; });
-      row.addEventListener('mouseleave', () => { dotsBtn.style.opacity = '0'; });
+      row.addEventListener('mouseenter', () => { aipSet(dotsBtn, 'opacity', '1'); });
+      row.addEventListener('mouseleave', () => { aipSet(dotsBtn, 'opacity', '0'); });
 
       dotsBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -13818,21 +16438,14 @@ class ChatView extends ItemView {
       // ── Session name label ─────────────────────────────────────────────
       const nameEl = row.createEl('span');
       nameEl.textContent = session.name;
-      nameEl.style.flex = '1';
-      nameEl.style.fontSize = '13px';
-      nameEl.style.fontWeight = isActive ? '600' : '400';
-      nameEl.style.whiteSpace = 'nowrap';
-      nameEl.style.overflow = 'hidden';
-      nameEl.style.textOverflow = 'ellipsis';
-      nameEl.style.color = isActive ? 'var(--text-normal)' : 'var(--text-muted)';
+      nameEl.addClass('aip-s49508e05');
+      aipSet(nameEl, 'fontWeight', isActive ? '600' : '400');
+      aipSet(nameEl, 'color', isActive ? 'var(--text-normal)' : 'var(--text-muted)');
 
       // ── Message count badge ───────────────────────────────────────────
       const badge = row.createEl('span');
       badge.textContent = session.messages.length;
-      badge.style.fontSize = '11px';
-      badge.style.color = 'var(--text-faint)';
-      badge.style.marginLeft = '6px';
-      badge.style.flexShrink = '0';
+      badge.addClass('aip-s4e639e36');
 
       // ── Activate on row click ──────────────────────────────────────────
       row.addEventListener('click', (e) => {
@@ -13854,35 +16467,28 @@ class ChatView extends ItemView {
 
     const menu = document.createElement('div');
     menu.className = 'ai-conv-ctx-menu';
-    menu.style.position = 'fixed';
-    menu.style.background = 'var(--background-primary)';
+    aipSet(menu, 'position', 'fixed');
+    aipSet(menu, 'background', 'var(--background-primary)');
     menu.style.border = '1px solid var(--background-modifier-border)';
-    menu.style.borderRadius = '8px';
-    menu.style.padding = '6px';
-    menu.style.minWidth = '170px';
-    menu.style.boxShadow = '0 6px 20px rgba(0,0,0,0.2)';
-    menu.style.zIndex = '9999';
+    aipSet(menu, 'borderRadius', '8px');
+    aipSet(menu, 'padding', '6px');
+    aipSet(menu, 'minWidth', '170px');
+    aipSet(menu, 'boxShadow', '0 6px 20px rgba(0,0,0,0.2)');
+    aipSet(menu, 'zIndex', '9999');
 
     const makeItem = (icon, label, danger, onClick) => {
       const item = menu.createDiv({ cls: 'ai-conv-ctx-item' });
-      item.style.display = 'flex';
-      item.style.alignItems = 'center';
-      item.style.gap = '8px';
-      item.style.padding = '8px 10px';
-      item.style.borderRadius = '5px';
-      item.style.cursor = 'pointer';
-      item.style.fontSize = '13px';
-      item.style.color = danger ? 'var(--text-error)' : 'var(--text-normal)';
-      item.style.transition = 'background 0.1s';
+      item.addClass('aip-sfe0f0db2');
+      aipSet(item, 'color', danger ? 'var(--text-error)' : 'var(--text-normal)');
       item.addEventListener('mouseenter', () => {
-        item.style.background = danger
+        aipSet(item, 'background', danger
           ? 'rgba(var(--background-modifier-error-rgb), 0.15)'
-          : 'var(--background-secondary)';
+          : 'var(--background-secondary)');
       });
-      item.addEventListener('mouseleave', () => { item.style.background = 'transparent'; });
+      item.addEventListener('mouseleave', () => { aipSet(item, 'background', 'transparent'); });
       const ico = item.createSpan();
       setIcon(ico, icon);
-      ico.style.display = 'flex';
+      ico.addClass('aip-sbe47ec81');
       item.createSpan({ text: label });
       item.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -13951,15 +16557,10 @@ class ChatView extends ItemView {
       // Interactive notification with an "Open Note" button
       const frag = document.createDocumentFragment();
       const container = frag.createDiv();
-      container.style.display = 'flex';
-      container.style.alignItems = 'center';
-      container.style.gap = '12px';
+      container.addClass('aip-sdc7a3353');
       container.createSpan({ text: `✓ Saved: ${file.name}` });
       const btn = container.createEl('button', { text: 'Open Note', cls: 'mod-cta' });
-      btn.style.padding = '2px 10px';
-      btn.style.height = 'auto';
-      btn.style.fontSize = '0.85em';
-      btn.style.cursor = 'pointer';
+      btn.addClass('aip-s62a43c2a');
       btn.addEventListener('click', () => this.plugin.app.workspace.getLeaf(true).openFile(file));
       new Notice(frag, 15000);
     } catch (error) {
@@ -13970,9 +16571,7 @@ class ChatView extends ItemView {
 
     // Separator
     const sep = menu.createDiv();
-    sep.style.height = '1px';
-    sep.style.background = 'var(--background-modifier-border)';
-    sep.style.margin = '4px 0';
+    sep.addClass('aip-sc6522131');
 
     // Delete
     makeItem('trash-2', 'Delete', true, () => {
@@ -13997,14 +16596,14 @@ class ChatView extends ItemView {
     // Position near the click
     const x = Math.min(e.clientX, window.innerWidth - 185);
     const y = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 10);
-    menu.style.left = x + 'px';
-    menu.style.top = y + 'px';
+    aipSet(menu, 'left', x + 'px');
+    aipSet(menu, 'top', y + 'px');
 
     // Reposition after paint (offsetHeight is 0 before first paint)
     requestAnimationFrame(() => {
       const mh = menu.offsetHeight;
       const adjustedY = Math.min(e.clientY, window.innerHeight - mh - 10);
-      menu.style.top = adjustedY + 'px';
+      aipSet(menu, 'top', adjustedY + 'px');
     });
 
     const closeCtx = (ev) => {
@@ -14030,11 +16629,7 @@ class ChatView extends ItemView {
       const frag = document.createDocumentFragment();
       frag.createSpan({ text: `✓ Saved: ${file.name} ` });
       const btn = frag.createEl('button', { text: 'Open Note', cls: 'mod-cta' });
-      btn.style.marginLeft = '10px';
-      btn.style.padding = '2px 8px';
-      btn.style.fontSize = '0.8em';
-      btn.style.height = 'auto';
-      btn.style.cursor = 'pointer';
+      btn.addClass('aip-sa7a17712');
       btn.addEventListener('click', () => this.app.workspace.getLeaf(true).openFile(file));
       new Notice(frag, 10000);
     } catch (error) {
@@ -14047,12 +16642,12 @@ class ChatView extends ItemView {
     if (!this.tokenCounter) return;
 
     if (this.plugin.settings.showTokenCounter) {
-      this.tokenCounter.style.display = 'flex';
+      aipSet(this.tokenCounter, 'display', 'flex');
       // Refresh immediately so it shows the accumulated total from previous
       // requests, not zero — accumulation always runs regardless of this setting.
       this._updateTokenCounter();
     } else {
-      this.tokenCounter.style.display = 'none';
+      aipSet(this.tokenCounter, 'display', 'none');
     }
   }
 
@@ -14062,24 +16657,24 @@ class ChatView extends ItemView {
     
     const menu = document.createElement('div');
     menu.className = 'ai-shortcuts-menu';
-    menu.style.position = 'fixed';
-    menu.style.background = 'var(--background-primary)';
+    aipSet(menu, 'position', 'fixed');
+    aipSet(menu, 'background', 'var(--background-primary)');
     menu.style.border = '1px solid var(--background-modifier-border)';
-    menu.style.borderRadius = '8px';
-    menu.style.padding = '10px';
-    menu.style.minWidth = '200px';
-    menu.style.boxShadow = '0 8px 24px rgba(0,0,0,0.2)';
-    menu.style.zIndex = '9999';
-    menu.style.backdropFilter = 'blur(10px)';
+    aipSet(menu, 'borderRadius', '8px');
+    aipSet(menu, 'padding', '10px');
+    aipSet(menu, 'minWidth', '200px');
+    aipSet(menu, 'boxShadow', '0 8px 24px rgba(0,0,0,0.2)');
+    aipSet(menu, 'zIndex', '9999');
+    aipSet(menu, 'backdropFilter', 'blur(10px)');
     
     const allShortcuts = [
-      { key: 'New Conversation',    visKey: 'newConversation',    shortcut: this.plugin.settings.shortcuts.newConversation,                   action: () => this.createNewConversation() },
-      { key: 'Rename Conversation', visKey: 'renameConversation', shortcut: 'Ctrl+Shift+R',                                                    action: () => this.renameCurrentConversation() },
-      { key: 'Save Conversation',   visKey: 'saveConversation',   shortcut: this.plugin.settings.shortcuts.saveConversation,                   action: () => this.saveCurrentConversation() },
-      { key: 'Open Chat Page',      visKey: 'openChatPage',       shortcut: 'Ctrl+Shift+O',                                                    action: () => this.plugin.openChatPage() },
-      { key: 'Settings',            visKey: 'settings',           shortcut: this.plugin.settings.shortcuts.settings,                           action: () => { new SettingsModal(this.app, this.plugin).open(); } },
-      { key: 'Ask Selection',       visKey: 'askSelection',       shortcut: this.plugin.settings.shortcuts.askSelection   || 'Ctrl+Shift+A',   action: () => { new Notice('Use this shortcut in the editor with text selected'); } },
-      { key: 'Edit Selection',      visKey: 'editSelection',      shortcut: this.plugin.settings.shortcuts.editSelection  || 'Ctrl+Shift+E',   action: () => { new Notice('Use this shortcut in the editor with text selected'); } }
+      { key: 'New Conversation',    visKey: 'newConversation',    shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.newConversation) || 'Not set',  action: () => this.createNewConversation() },
+      { key: 'Rename Conversation', visKey: 'renameConversation', shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.renameConversation) || 'Not set', action: () => this.renameCurrentConversation() },
+      { key: 'Save Conversation',   visKey: 'saveConversation',   shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.saveConversation) || 'Not set', action: () => this.saveCurrentConversation() },
+      { key: 'Open Chat Page',      visKey: 'openChatPage',       shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.openChatPage) || 'Not set', action: () => this.plugin.openChatPage() },
+      { key: 'Settings',            visKey: 'settings',           shortcut: 'Menu only',                                                action: () => { new SettingsModal(this.app, this.plugin).open(); } },
+      { key: 'Ask Selection',       visKey: 'askSelection',       shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.askSelection) || 'Not set', action: () => { new Notice('Use this shortcut in the editor with text selected'); } },
+      { key: 'Edit Selection',      visKey: 'editSelection',      shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.editSelection) || 'Not set', action: () => { new Notice('Use this shortcut in the editor with text selected'); } }
     ];
 
     const vis = this.plugin.settings.shortcutsVisible ?? {};
@@ -14088,28 +16683,28 @@ class ChatView extends ItemView {
     shortcuts.forEach(item => {
       const menuItem = document.createElement('div');
       menuItem.className = 'shortcut-item';
-      menuItem.style.padding = '8px 12px';
-      menuItem.style.cursor = 'pointer';
-      menuItem.style.fontSize = '13px';
-      menuItem.style.color = 'var(--text-normal)';
-      menuItem.style.borderBottom = '1px solid var(--background-modifier-border)';
-      menuItem.style.display = 'flex';
-      menuItem.style.justifyContent = 'space-between';
-      menuItem.style.alignItems = 'center';
+      aipSet(menuItem, 'padding', '8px 12px');
+      aipSet(menuItem, 'cursor', 'pointer');
+      aipSet(menuItem, 'fontSize', '13px');
+      aipSet(menuItem, 'color', 'var(--text-normal)');
+      aipSet(menuItem, 'borderBottom', '1px solid var(--background-modifier-border)');
+      aipSet(menuItem, 'display', 'flex');
+      aipSet(menuItem, 'justifyContent', 'space-between');
+      aipSet(menuItem, 'alignItems', 'center');
       
       const keySpan = document.createElement('span');
       keySpan.className = 'shortcut-key';
-      keySpan.style.fontWeight = '600';
+      aipSet(keySpan, 'fontWeight', '600');
       keySpan.textContent = item.key;
       
       const shortcutSpan = document.createElement('span');
       shortcutSpan.className = 'shortcut-value';
-      shortcutSpan.style.fontFamily = 'monospace';
-      shortcutSpan.style.fontSize = '12px';
-      shortcutSpan.style.color = 'var(--text-muted)';
-      shortcutSpan.style.background = 'var(--background-secondary)';
-      shortcutSpan.style.padding = '2px 6px';
-      shortcutSpan.style.borderRadius = '4px';
+      aipSet(shortcutSpan, 'fontFamily', 'monospace');
+      aipSet(shortcutSpan, 'fontSize', '12px');
+      aipSet(shortcutSpan, 'color', 'var(--text-muted)');
+      aipSet(shortcutSpan, 'background', 'var(--background-secondary)');
+      aipSet(shortcutSpan, 'padding', '2px 6px');
+      aipSet(shortcutSpan, 'borderRadius', '4px');
       shortcutSpan.style.border = '1px solid var(--background-modifier-border)';
       shortcutSpan.textContent = item.shortcut;
       
@@ -14140,8 +16735,8 @@ class ChatView extends ItemView {
       left = btnRect.right - menuRect.width;
     }
     
-    menu.style.top = `${top}px`;
-    menu.style.left = `${left}px`;
+    aipSet(menu, 'top', `${top}px`);
+    aipSet(menu, 'left', `${left}px`);
     
     const closeMenu = (e) => {
       if (!menu.contains(e.target) && e.target !== this.shortcutsBtn) {
@@ -14258,7 +16853,7 @@ class ChatView extends ItemView {
       this.tokenCounter.empty();
       const tokenIcon = this.tokenCounter.createSpan();
       setIcon(tokenIcon, 'binary');
-      tokenIcon.style.display = 'flex';
+      tokenIcon.addClass('aip-sbe47ec81');
 
       const tokenText = this.tokenCounter.createSpan();
 
@@ -14273,16 +16868,16 @@ class ChatView extends ItemView {
             ? `Context before the edited message + your new text: ${prefix}${total.toLocaleString()}\n`
             : `Conversation tokens${estimated ? ' (partly estimated)' : ' (API)'}: ${prefix}${total.toLocaleString()}\n`) +
           (last.totalTokens !== undefined
-            ? `Last request — In: ${last.inputTokens ?? 0} | Out: ${last.outputTokens ?? 0} | Total: ${last.totalTokens ?? 0}${last.estimated ? ' (estimated)' : ''}\n`
+            ? `Last request — In: ${last.inputTokens ?? 0} | Out: ${last.outputTokens ?? 0} | Total: ${last.totalTokens ?? 0}${last.cachedTokens ? ` | Cached: ${last.cachedTokens}` : ''}${last.estimated ? ' (estimated)' : ''}\n`
             : '') +
           `Current input estimate: ~${estimatedInput}\n` +
           `Max tokens per request: ${maxTokens}`;
       } else {
         // Empty conversation — show estimated input vs max
         tokenText.textContent = `~${estimatedInput}/${maxTokens}`;
-        tokenText.style.fontSize = '1em';
-        tokenText.style.marginTop = '5px';
-        tokenText.style.fontWeight = '500';
+        aipSet(tokenText, 'fontSize', '1em');
+        aipSet(tokenText, 'marginTop', '5px');
+        aipSet(tokenText, 'fontWeight', '500');
         this.tokenCounter.title =
           `${providerName}\n` +
           `Estimated input tokens: ~${estimatedInput}\n` +
@@ -14299,14 +16894,14 @@ class ChatView extends ItemView {
       // Colour hint: context-window usage when known, otherwise last request vs max tokens
       const lastTotal = last.totalTokens ?? 0;
       if (ctx ? ctx.ratio >= 0.95 : lastTotal > maxTokens) {
-        this.tokenCounter.style.color = 'var(--text-error)';
-        this.tokenCounter.style.backgroundColor = 'rgba(var(--background-modifier-error-rgb), 0.2)';
+        aipSet(this.tokenCounter, 'color', 'var(--text-error)');
+        aipSet(this.tokenCounter, 'backgroundColor', 'rgba(var(--background-modifier-error-rgb), 0.2)');
       } else if (ctx ? ctx.ratio >= 0.8 : lastTotal > maxTokens * 0.8) {
-        this.tokenCounter.style.color = 'var(--text-warning)';
-        this.tokenCounter.style.backgroundColor = 'rgba(var(--background-modifier-warning-rgb), 0.2)';
+        aipSet(this.tokenCounter, 'color', 'var(--text-warning)');
+        aipSet(this.tokenCounter, 'backgroundColor', 'rgba(var(--background-modifier-warning-rgb), 0.2)');
       } else {
-        this.tokenCounter.style.color = 'var(--text-muted)';
-        this.tokenCounter.style.backgroundColor = 'transparent';
+        aipSet(this.tokenCounter, 'color', 'var(--text-muted)');
+        aipSet(this.tokenCounter, 'backgroundColor', 'transparent');
       }
     }
   }
@@ -14466,21 +17061,21 @@ class ChatView extends ItemView {
     copyBtn.className = 'ai-copy-btn';
     copyBtn.title = 'Copy response to clipboard';
     setIcon(copyBtn, 'copy');
-    copyBtn.style.background = 'transparent';
+    aipSet(copyBtn, 'background', 'transparent');
     copyBtn.style.border = 'none';
-    copyBtn.style.cursor = 'pointer';
-    copyBtn.style.padding = '4px 9px';
-    copyBtn.style.marginTop = '-40px';
-    copyBtn.style.color = 'var(--text-muted)';
-    copyBtn.style.alignSelf = 'flex-end';
-    copyBtn.style.display = 'flex';
-    copyBtn.style.alignItems = 'center';
-    copyBtn.style.gap = '4px';
-    copyBtn.style.fontSize = '12px';
-    copyBtn.style.borderRadius = '4px';
-    copyBtn.style.opacity = '0.6';
-    copyBtn.addEventListener('mouseenter', () => { copyBtn.style.opacity = '1'; });
-    copyBtn.addEventListener('mouseleave', () => { copyBtn.style.opacity = '0.6'; });
+    aipSet(copyBtn, 'cursor', 'pointer');
+    aipSet(copyBtn, 'padding', '4px 9px');
+    aipSet(copyBtn, 'marginTop', '-40px');
+    aipSet(copyBtn, 'color', 'var(--text-muted)');
+    aipSet(copyBtn, 'alignSelf', 'flex-end');
+    aipSet(copyBtn, 'display', 'flex');
+    aipSet(copyBtn, 'alignItems', 'center');
+    aipSet(copyBtn, 'gap', '4px');
+    aipSet(copyBtn, 'fontSize', '12px');
+    aipSet(copyBtn, 'borderRadius', '4px');
+    aipSet(copyBtn, 'opacity', '0.6');
+    copyBtn.addEventListener('mouseenter', () => { aipSet(copyBtn, 'opacity', '1'); });
+    copyBtn.addEventListener('mouseleave', () => { aipSet(copyBtn, 'opacity', '0.6'); });
     copyBtn.addEventListener('click', () => {
       navigator.clipboard.writeText(text);
       new Notice('✓ Copied to clipboard');
@@ -14500,7 +17095,7 @@ class ChatView extends ItemView {
    *    never hijacked — only a genuine stationary long-press opens the menu.
    */
   _attachMessageActionHandlers(bubble, text, index, attachments = [], role = 'user') {
-    if (role === 'user') bubble.style.cursor = 'pointer';
+    if (role === 'user') aipSet(bubble, 'cursor', 'pointer');
 
     // ── Desktop: right-click ────────────────────────────────────────────
     bubble.addEventListener('contextmenu', (e) => {
@@ -14554,31 +17149,23 @@ class ChatView extends ItemView {
 
     const menu = document.createElement('div');
     menu.className = 'ai-msg-ctx-menu';
-    menu.style.position = 'fixed';
-    menu.style.background = 'var(--background-primary)';
+    aipSet(menu, 'position', 'fixed');
+    aipSet(menu, 'background', 'var(--background-primary)');
     menu.style.border = '1px solid var(--background-modifier-border)';
-    menu.style.borderRadius = '8px';
-    menu.style.padding = '6px';
-    menu.style.minWidth = '170px';
-    menu.style.boxShadow = '0 6px 20px rgba(0,0,0,0.2)';
-    menu.style.zIndex = '9999';
+    aipSet(menu, 'borderRadius', '8px');
+    aipSet(menu, 'padding', '6px');
+    aipSet(menu, 'minWidth', '170px');
+    aipSet(menu, 'boxShadow', '0 6px 20px rgba(0,0,0,0.2)');
+    aipSet(menu, 'zIndex', '9999');
 
     const makeItem = (icon, label, onClick) => {
       const item = menu.createDiv({ cls: 'ai-msg-ctx-item' });
-      item.style.display = 'flex';
-      item.style.alignItems = 'center';
-      item.style.gap = '8px';
-      item.style.padding = '8px 10px';
-      item.style.borderRadius = '5px';
-      item.style.cursor = 'pointer';
-      item.style.fontSize = '13px';
-      item.style.color = 'var(--text-normal)';
-      item.style.transition = 'background 0.1s';
-      item.addEventListener('mouseenter', () => { item.style.background = 'var(--background-secondary)'; });
-      item.addEventListener('mouseleave', () => { item.style.background = 'transparent'; });
+      item.addClass('aip-s65153c25');
+      item.addEventListener('mouseenter', () => { aipSet(item, 'background', 'var(--background-secondary)'); });
+      item.addEventListener('mouseleave', () => { aipSet(item, 'background', 'transparent'); });
       const ico = item.createSpan();
       setIcon(ico, icon);
-      ico.style.display = 'flex';
+      ico.addClass('aip-sbe47ec81');
       item.createSpan({ text: label });
       item.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -14610,13 +17197,13 @@ class ChatView extends ItemView {
     document.body.appendChild(menu);
 
     const menuX = Math.min(x, window.innerWidth - 185);
-    menu.style.left = menuX + 'px';
-    menu.style.top = y + 'px';
+    aipSet(menu, 'left', menuX + 'px');
+    aipSet(menu, 'top', y + 'px');
 
     requestAnimationFrame(() => {
       const mh = menu.offsetHeight;
       const adjustedY = Math.min(y, window.innerHeight - mh - 10);
-      menu.style.top = Math.max(10, adjustedY) + 'px';
+      aipSet(menu, 'top', Math.max(10, adjustedY) + 'px');
     });
 
     const closeCtx = (ev) => {
@@ -14696,7 +17283,7 @@ class ChatView extends ItemView {
     this._updateTokenCounter?.();
 
     if (this.editingBanner) {
-      this.editingBanner.style.display = 'flex';
+      aipSet(this.editingBanner, 'display', 'flex');
     }
     this.sendBtn.title = 'Save & Resend';
   }
@@ -14765,7 +17352,7 @@ class ChatView extends ItemView {
     this._refreshEditModeBtn?.(); // clears preview-bar pills and hides the bar
     this.inputEl.value = '';
     this._updateTokenCounter?.();
-    if (this.editingBanner) this.editingBanner.style.display = 'none';
+    if (this.editingBanner) aipSet(this.editingBanner, 'display', 'none');
     this.sendBtn.title = 'Send';
 
     // FIX 1: Restore the compose-mode draft so the input box shows the
@@ -15016,7 +17603,10 @@ class ChatView extends ItemView {
     // ── FIX 3: Persist state on the session that OWNS this request ───────
     const ownerSessionId = forSessionId || this.plugin?._sessionManager?.activeId;
     const genState = this._getSessionGenState(ownerSessionId);
+    const wasStopped = !!genState.stopRequested;
     genState.isGenerating = isGenerating;
+    try { this.plugin?.trackGenerationForNotice?.(genState, isGenerating, wasStopped); } catch (_) { /* notices are optional */ }
+    if (!isGenerating) { try { this.plugin?.scheduleAutosave?.(ownerSessionId); } catch (_) { /* autosave is optional */ } }
 
     if (!isGenerating) {
       // Clear request tracking when done so the Stop button is never
@@ -15082,20 +17672,12 @@ class ChatView extends ItemView {
   _createLiveAssistantBubble(ownerSessionId) {
     const msgContainer = document.createElement('div');
     msgContainer.className = 'ai-msg-container assistant';
-    msgContainer.style.marginBottom = '16px';
-    msgContainer.style.maxWidth = '88%';
-    msgContainer.style.alignSelf = 'flex-end';
+    aipSet(msgContainer, 'marginBottom', '16px');
+    aipSet(msgContainer, 'maxWidth', '88%');
+    aipSet(msgContainer, 'alignSelf', 'flex-end');
 
     const streamingMsg = msgContainer.createDiv({ cls: 'ai-msg assistant' });
-    streamingMsg.style.padding = '12px 16px';
-    streamingMsg.style.borderRadius = '12px 12px 12px 4px';
-    streamingMsg.style.border = '1px solid var(--background-modifier-border)';
-    streamingMsg.style.background = 'var(--background-secondary)';
-    streamingMsg.style.color = 'var(--text-normal)';
-    streamingMsg.style.lineHeight = '1.5';
-    streamingMsg.style.whiteSpace = 'pre-wrap';
-    streamingMsg.style.wordBreak = 'break-word';
-    streamingMsg.style.fontSize = '14px';
+    streamingMsg.addClass('aip-sa4d9d459');
     streamingMsg.textContent = '';
     this._applyTextDirection(streamingMsg, '');
 
@@ -15246,7 +17828,7 @@ class ChatView extends ItemView {
     streamingMsg.innerHTML = '⏳ Thinking' + threeDots();
     let workingMessages = messages;
     let finalText = '';
-    const MAX_ITERS = 8;
+    const MAX_ITERS = Math.min(20, Math.max(2, Math.floor(Number(this.plugin.settings.maxToolIterations)) || MAX_TOOL_ITERATIONS));
     let patchFailRounds = 0;
     // What this reply took (tool calls, vault lookups), for the "save as a skill?" offer
     let taskSteps = 0;
@@ -15254,6 +17836,11 @@ class ChatView extends ItemView {
     // Pages the answer is based on (from the provider's search or the search tools), shown as links under it
     const taskSources = new Map();
     const addSources = (list) => (list || []).forEach(x => {
+      if (x && x.kind === 'note' && x.path) {      // a note the answer is based on (from search_notes)
+        const k = `note:${x.path}#${x.heading || ''}`;
+        if (!taskSources.has(k) && taskSources.size < WEB_SOURCES_MAX * 2) taskSources.set(k, { kind: 'note', n: x.n, path: x.path, title: String(x.title || x.path), heading: x.heading || '', snippet: String(x.snippet || '').slice(0, 240), rel: x.rel });
+        return;
+      }
       const u = safeHttpUrl(x && x.url);
       if (u && !taskSources.has(u) && taskSources.size < WEB_SOURCES_MAX) taskSources.set(u, { url: u, title: String((x && x.title) || '').trim() });
     });
@@ -15598,17 +18185,7 @@ class ChatView extends ItemView {
       new Notice(errorMessage);
 
       const resendBtn = msgContainer.createEl('button', { cls: 'ai-resend-btn' });
-      resendBtn.style.marginTop = '10px';
-      resendBtn.style.padding = '6px 14px';
-      resendBtn.style.borderRadius = '6px';
-      resendBtn.style.border = '1px solid var(--background-modifier-border)';
-      resendBtn.style.background = 'var(--background-primary)';
-      resendBtn.style.color = 'var(--text-normal)';
-      resendBtn.style.cursor = 'pointer';
-      resendBtn.style.fontSize = '13px';
-      resendBtn.style.display = 'flex';
-      resendBtn.style.alignItems = 'center';
-      resendBtn.style.gap = '6px';
+      resendBtn.addClass('aip-s866345a6');
       const rsIcon = resendBtn.createSpan();
       setIcon(rsIcon, 'refresh-cw');
       resendBtn.createSpan().textContent = 'Resend';
@@ -15645,17 +18222,12 @@ class ChatView extends ItemView {
 
   _appendBubble(role, text, attachments = [], index = -1) {
     const msgContainer = this.chatEl.createDiv({ cls: `ai-msg-container ${role}` });
-    msgContainer.style.marginBottom = '16px';
-    msgContainer.style.maxWidth = '88%';
-    msgContainer.style.alignSelf = role === 'user' ? 'flex-start' : 'flex-end';
+    msgContainer.addClass('aip-sc64773a0');
+    aipSet(msgContainer, 'alignSelf', role === 'user' ? 'flex-start' : 'flex-end');
     
     const bubble = msgContainer.createDiv({ cls: `ai-msg ${role}` });
-    bubble.style.padding = '12px 16px';
-    bubble.style.borderRadius = role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px';
-    bubble.style.lineHeight = '1.5';
-    bubble.style.whiteSpace = 'pre-wrap';
-    bubble.style.wordBreak = 'break-word';
-    bubble.style.fontSize = '14px';
+    bubble.addClass('aip-s31a91ec5');
+    aipSet(bubble, 'borderRadius', role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px');
     // Assistant text remains normally selectable. User bubbles are handled
     // differently: ordinary click-drag selection is turned off for them
     // (see the ".ai-msg.user" CSS rule) so long-press/right-click reliably
@@ -15663,15 +18235,15 @@ class ChatView extends ItemView {
     // can still select a user message's text via the "Select Text" option
     // in that menu, which opens it in a selectable popup.
     if (role === 'user') {
-      bubble.style.userSelect = 'none';
-      bubble.style.webkitUserSelect = 'none';
+      aipSet(bubble, 'userSelect', 'none');
+      aipSet(bubble, 'webkitUserSelect', 'none');
     } else {
-      bubble.style.userSelect = 'text';
-      bubble.style.webkitUserSelect = 'text';
+      aipSet(bubble, 'userSelect', 'text');
+      aipSet(bubble, 'webkitUserSelect', 'text');
     }
     if (role === 'user') {
-      bubble.style.background = 'var(--interactive-accent)';
-      bubble.style.color = 'var(--text-on-accent)';
+      aipSet(bubble, 'background', 'var(--interactive-accent)');
+      aipSet(bubble, 'color', 'var(--text-on-accent)');
 
       // ── Collapsible long-message support (Gemini-style) ──────────────────
       // Determine whether this message is long enough to warrant collapsing.
@@ -15699,8 +18271,8 @@ class ChatView extends ItemView {
         const textWrap = bubble.createEl('div', { cls: 'ai-msg-text-wrap' });
         textWrap.textContent = collapsedText;
         // Single-block in collapsed state: normal wrapping, no pre-wrap
-        textWrap.style.whiteSpace = 'normal';
-        textWrap.style.wordBreak  = 'break-word';
+        textWrap.addClass('aip-sd7d54a50');
+        aipSet(textWrap, 'whiteSpace', 'normal');
 
         // ── Gradient fade — anchored to trailing end of the last visible line.
         //    Lives inside textWrap so overflow:hidden clips it perfectly.
@@ -15709,16 +18281,15 @@ class ChatView extends ItemView {
         const isRTL = rtlRatio(text) >= RTL_ALIGN_THRESHOLD;
         const fadeDir = isRTL ? 'to left' : 'to right';
         const fadeEl = textWrap.createEl('div', { cls: 'ai-msg-fade' });
-        fadeEl.style.background =
-          `linear-gradient(${fadeDir}, transparent 0%, var(--interactive-accent) 70%)`;
+        aipSet(fadeEl, 'background', `linear-gradient(${fadeDir}, transparent 0%, var(--interactive-accent) 70%)`);
         // RTL: anchor fade to left edge instead of right
-        if (isRTL) { fadeEl.style.right = 'auto'; fadeEl.style.left = '0'; }
+        if (isRTL) { aipSet(fadeEl, 'right', 'auto'); aipSet(fadeEl, 'left', '0'); }
 
         // ── Chevron button — absolutely positioned inside textWrap, at the
         //    trailing corner of the last visible line, on top of the fade.
         //    For LTR: bottom-right. For RTL: bottom-left.
         const chevronBtn = textWrap.createEl('div', { cls: 'ai-msg-chevron-btn' });
-        if (isRTL) { chevronBtn.style.right = 'auto'; chevronBtn.style.left = '9px'; }
+        if (isRTL) { aipSet(chevronBtn, 'right', 'auto'); aipSet(chevronBtn, 'left', '9px'); }
         chevronBtn.innerHTML = `<svg viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>`;
 
         const toggleCollapse = (e) => {
@@ -15727,14 +18298,14 @@ class ChatView extends ItemView {
             // Expand: restore original text with line breaks
             bubble.classList.replace('is-collapsed', 'is-expanded');
             textWrap.textContent = text;
-            textWrap.style.whiteSpace = 'pre-wrap';
+            aipSet(textWrap, 'whiteSpace', 'pre-wrap');
             textWrap.appendChild(fadeEl);
             textWrap.appendChild(chevronBtn);
           } else {
             // Collapse: single-block condensed text
             bubble.classList.replace('is-expanded', 'is-collapsed');
             textWrap.textContent = collapsedText;
-            textWrap.style.whiteSpace = 'normal';
+            aipSet(textWrap, 'whiteSpace', 'normal');
             textWrap.appendChild(fadeEl);
             textWrap.appendChild(chevronBtn);
           }
@@ -15757,8 +18328,8 @@ class ChatView extends ItemView {
       }
     } else {
       bubble.style.border = '1px solid var(--background-modifier-border)';
-      bubble.style.background = 'var(--background-secondary)';
-      bubble.style.color = 'var(--text-normal)';
+      aipSet(bubble, 'background', 'var(--background-secondary)');
+      aipSet(bubble, 'color', 'var(--text-normal)');
       // Strip the invisible SYSTEM_MEMORY comment before rendering so it
       // never appears in the chat UI, even when replaying saved history.
       // Obsidian's MarkdownRenderer already drops HTML comments, but
@@ -15784,41 +18355,16 @@ class ChatView extends ItemView {
       // pre-send preview bar.  No image thumbnails; filenames only for both
       // images and documents so the layout is compact and consistent.
       const attachmentsContainer = msgContainer.createDiv({ cls: 'ai-attachments-container' });
-      attachmentsContainer.style.display    = 'flex';
-      attachmentsContainer.style.flexWrap   = 'nowrap';
-      attachmentsContainer.style.overflowX  = 'auto';
-      attachmentsContainer.style.overflowY  = 'hidden';
-      attachmentsContainer.style.alignItems = 'center';
-      attachmentsContainer.style.gap        = '4px';
-      attachmentsContainer.style.marginTop  = '6px';
-      attachmentsContainer.style.padding    = '4px 2px';
-      attachmentsContainer.style.borderTop  = '1px solid var(--background-modifier-border)';
-      attachmentsContainer.style.width      = '100%';
-      attachmentsContainer.style.boxSizing  = 'border-box';
+      attachmentsContainer.addClass('aip-s8a25c591');
 
       // Static paperclip label
       const label = attachmentsContainer.createEl('span');
       label.textContent       = '📎';
-      label.style.fontSize    = '12.4px';
-      label.style.flexShrink  = '0';
-      label.style.color       = 'var(--text-muted)';
-      label.style.marginRight = '2px';
+      label.addClass('aip-sde92e80d');
 
       attachments.forEach(attachment => {
         const pill = attachmentsContainer.createDiv({ cls: 'ai-attachment' });
-        pill.style.display       = 'inline-flex';
-        pill.style.alignItems    = 'center';
-        pill.style.flexShrink    = '0';
-        pill.style.padding       = '2px 8px';
-        pill.style.borderRadius  = '4px';
-        pill.style.border        = '1px solid var(--background-modifier-border)';
-        pill.style.background    = 'none';
-        pill.style.fontSize      = '12.4px';
-        pill.style.color         = 'var(--text-normal)';
-        pill.style.maxWidth      = '180px';
-        pill.style.whiteSpace    = 'nowrap';
-        pill.style.overflow      = 'hidden';
-        pill.style.textOverflow  = 'ellipsis';
+        pill.addClass('aip-sc4c2d0bc');
         pill.title               = attachment.name || 'file';
         pill.textContent         = attachment.name || 'file';
       });
@@ -15847,20 +18393,12 @@ class ChatView extends ItemView {
     if (!session || sm.summaryCutoff(session) !== index) return;
 
     const row = container.createDiv({ cls: 'ai-summary-marker' });
-    row.style.display = 'flex';
-    row.style.alignItems = 'center';
-    row.style.flexWrap = 'wrap';
-    row.style.gap = '4px 8px';
-    row.style.marginTop = '6px';
-    row.style.paddingTop = '4px';
-    row.style.borderTop = '1px dashed var(--background-modifier-border)';
-    row.style.color = 'var(--text-muted)';
-    row.style.fontSize = '12px';
+    row.addClass('aip-s44e7e106');
     row.createSpan({ text: 'Messages above are summarized for the AI.' });
     const link = (text, onClick) => {
       const b = row.createEl('button', { text, attr: { type: 'button' } });
-      b.style.minHeight = '36px'; b.style.padding = '0 8px'; b.style.border = 'none'; b.style.background = 'transparent';
-      b.style.color = 'var(--text-accent)'; b.style.cursor = 'pointer'; b.style.fontSize = '12px'; b.style.boxShadow = 'none';
+      aipSet(b, 'minHeight', '36px'); aipSet(b, 'padding', '0 8px'); b.style.border = 'none'; aipSet(b, 'background', 'transparent');
+      aipSet(b, 'color', 'var(--text-accent)'); aipSet(b, 'cursor', 'pointer'); aipSet(b, 'fontSize', '12px'); aipSet(b, 'boxShadow', 'none');
       b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
     };
     link('Review', () => this._reviewSummary(index));
@@ -15881,7 +18419,7 @@ class ChatView extends ItemView {
     }, () => this._undoSummary(index));
     modal.open();
     const p = modal.contentEl.querySelector('p');
-    if (p) { p.style.whiteSpace = 'pre-wrap'; p.style.wordBreak = 'break-word'; p.style.maxHeight = '50vh'; p.style.overflowY = 'auto'; }
+    if (p) { aipSet(p, 'whiteSpace', 'pre-wrap'); aipSet(p, 'wordBreak', 'break-word'); aipSet(p, 'maxHeight', '50vh'); aipSet(p, 'overflowY', 'auto'); }
   }
 
   /** Removes the summary: the full history goes back into requests. It is not redone for the next few messages. */
@@ -15915,18 +18453,15 @@ class ChatView extends ItemView {
     if (note) this.plugin.promptAssembler.addTaskLayer(messages, note);
   }
 
-  /** "Sources" links under an answer that used the web (the provider's search or the search tools). */
+  /** "Sources" under an answer: the notes it is based on (numbered, collapsible) and links to web pages it used. */
   _renderSources(container, sources) {
-    const list = (sources || []).map(x => ({ url: safeHttpUrl(x && x.url), title: String((x && x.title) || '').trim() })).filter(x => x.url);
+    const all = (sources || []).filter(Boolean);
+    const notes = all.filter(x => x.kind === 'note' && x.path).sort((p, q) => (p.n || 0) - (q.n || 0));
+    if (notes.length) this._renderNoteSources(container, notes);
+    const list = all.filter(x => x.kind !== 'note').map(x => ({ url: safeHttpUrl(x && x.url), title: String((x && x.title) || '').trim() })).filter(x => x.url);
     if (!list.length) return;
     const row = container.createDiv({ cls: 'ai-sources' });
-    row.style.display = 'flex';
-    row.style.flexWrap = 'wrap';
-    row.style.alignItems = 'center';
-    row.style.gap = '2px 12px';
-    row.style.marginTop = '6px';
-    row.style.fontSize = '12px';
-    row.style.color = 'var(--text-muted)';
+    row.addClass('aip-s3f7d931');
     row.createSpan({ text: 'Sources:' });
     list.slice(0, WEB_SOURCES_MAX).forEach(src => {
       let host = ''; try { host = new URL(src.url).hostname.replace(/^www\./, ''); } catch (_) { /* keep empty */ }
@@ -15935,10 +18470,61 @@ class ChatView extends ItemView {
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener');
       a.setAttribute('title', src.url);
-      a.style.minHeight = '28px';
-      a.style.display = 'inline-flex';
-      a.style.alignItems = 'center';
+      a.addClass('aip-s668919e6');
     });
+  }
+
+  /** The collapsible panel for notes, and the clickable [n] markers inside the answer. */
+  _renderNoteSources(container, notes) {
+    if (container.querySelector && container.querySelector('.aip-sources-panel')) return;      // already drawn
+    const text = (container.textContent || '');
+    const cited = citedNumbers(text, notes.map(x => x.n));
+    const panel = container.createEl('details', { cls: 'aip-sources-panel' });
+    panel.createEl('summary', { text: `Sources (${notes.length})` });
+    notes.forEach(src => {
+      const row = panel.createDiv({ cls: 'aip-source' });
+      row.createSpan({ text: `[${src.n}]`, cls: 'aip-source-n' });
+      const body = row.createDiv();
+      const title = body.createEl('button', { text: src.title, cls: 'aip-source-title' });
+      title.setAttribute('aria-label', `Open ${src.title}${src.heading ? ', section ' + src.heading : ''}`);
+      title.addEventListener('click', () => this.plugin.openNoteAt(src));
+      body.createDiv({ text: (src.heading ? `${src.path} › ${src.heading}` : src.path) + (cited.has(src.n) ? ' · cited' : ''), cls: 'aip-source-meta' });
+      if (src.snippet) row.createDiv({ text: src.snippet, cls: 'aip-source-snippet' });
+      const bar = row.createDiv({ cls: 'aip-relbar' });
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', `Relevance ${Math.round((src.rel || 0) * 100)} percent`);
+      bar.createDiv({ cls: 'aip-relbar-fill' }).style.setProperty('--aip-w', String(Math.round((src.rel || 0) * 100)));
+    });
+    this._linkNoteCitations(container, notes);
+  }
+
+  /** Turns [n] in the rendered answer into small superscript links that open the cited note. */
+  _linkNoteCitations(root, notes) {
+    if (typeof document === 'undefined' || !document.createTreeWalker) return;
+    const byN = new Map(notes.map(x => [x.n, x]));
+    const walker = document.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+    const nodes = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+    for (const node of nodes) {
+      const p = node.parentElement;
+      if (!p || (p.closest && p.closest('pre, code, a, button, summary, .aip-sources-panel, .ai-sources'))) continue;
+      const parts = splitCitations(node.nodeValue, new Set(byN.keys()));
+      if (!parts.some(x => x.cite)) continue;
+      const frag = document.createDocumentFragment();
+      for (const part of parts) {
+        if (part.text !== undefined) { frag.appendChild(document.createTextNode(part.text)); continue; }
+        const src = byN.get(part.cite);
+        const sup = document.createElement('sup');
+        sup.className = 'aip-cite';
+        const btn = document.createElement('button');
+        btn.textContent = String(part.cite);
+        btn.setAttribute('aria-label', `Source ${part.cite}: ${src.title}`);
+        btn.addEventListener('click', () => this.plugin.openNoteAt(src));
+        sup.appendChild(btn);
+        frag.appendChild(sup);
+      }
+      node.parentNode.replaceChild(frag, node);
+    }
   }
 
   /** While a plan awaits approval, every request carries the plan rules (a task layer; not stored). */
@@ -15959,17 +18545,11 @@ class ChatView extends ItemView {
     if (i !== last || !session.messages[i] || session.messages[i].role !== 'assistant') return;
 
     const row = container.createDiv({ cls: 'ai-plan-approval' });
-    row.style.display = 'flex';
-    row.style.alignItems = 'center';
-    row.style.flexWrap = 'wrap';
-    row.style.gap = '4px 8px';
-    row.style.marginTop = '6px';
-    row.style.color = 'var(--text-muted)';
-    row.style.fontSize = '12px';
+    row.addClass('aip-se083fcae');
     row.createSpan({ text: 'Plan mode: nothing has been changed. Approve the plan to let the AI carry it out, or tell it what to change.' });
     const button = (text, cls, onClick) => {
       const b = row.createEl('button', { text, cls, attr: { type: 'button' } });
-      b.style.minHeight = '36px'; b.style.padding = '0 12px'; b.style.cursor = 'pointer';
+      aipSet(b, 'minHeight', '36px'); aipSet(b, 'padding', '0 12px'); aipSet(b, 'cursor', 'pointer');
       b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
     };
     button('Approve plan', 'mod-cta', () => this._approvePlan(row));
@@ -16004,17 +18584,11 @@ class ChatView extends ItemView {
     if (!lastUser || lastUser.invokedSkill) return;                  // a skill that was run is already a skill
 
     const row = msgContainer.createDiv({ cls: 'ai-skill-offer' });
-    row.style.display = 'flex';
-    row.style.alignItems = 'center';
-    row.style.flexWrap = 'wrap';
-    row.style.gap = '4px 8px';
-    row.style.marginTop = '6px';
-    row.style.color = 'var(--text-muted)';
-    row.style.fontSize = '12px';
+    row.addClass('aip-se083fcae');
     row.createSpan({ text: 'That took several steps. Save the procedure as a skill?' });
     const button = (text, onClick) => {
       const b = row.createEl('button', { text, attr: { type: 'button' } });
-      b.style.minHeight = '36px'; b.style.padding = '0 10px'; b.style.cursor = 'pointer'; b.style.fontSize = '12px';
+      aipSet(b, 'minHeight', '36px'); aipSet(b, 'padding', '0 10px'); aipSet(b, 'cursor', 'pointer'); aipSet(b, 'fontSize', '12px');
       b.addEventListener('click', (e) => { e.stopPropagation(); onClick(b); });
       return b;
     };
@@ -16048,38 +18622,22 @@ class ChatView extends ItemView {
   _appendBranchControl(container, fork, anchorIndex) {
     const row = container.createDiv({ cls: 'ai-branch-nav' });
     row.setAttribute('dir', 'ltr');                       // reads "‹ 2/3 ›" in RTL chats too
-    row.style.display = 'flex';
-    row.style.alignItems = 'center';
-    row.style.gap = '2px';
-    row.style.marginTop = '2px';
-    row.style.color = 'var(--text-muted)';
-    row.style.fontSize = '12px';
-    row.style.userSelect = 'none';
+    row.addClass('aip-sb03c49b6');
 
     const arrow = (glyph, label, targetId) => {
       const btn = row.createEl('button', { text: glyph, attr: { 'aria-label': label, type: 'button' } });
-      btn.style.minWidth = '40px';
-      btn.style.minHeight = '36px';
-      btn.style.padding = '0';
-      btn.style.fontSize = '18px';
-      btn.style.lineHeight = '1';
-      btn.style.border = 'none';
-      btn.style.background = 'transparent';
-      btn.style.color = 'inherit';
-      btn.style.boxShadow = 'none';
+      btn.addClass('aip-scbacdb7a');
       if (targetId) {
-        btn.style.cursor = 'pointer';
+        aipSet(btn, 'cursor', 'pointer');
         btn.addEventListener('click', (e) => { e.stopPropagation(); this._switchBranch(targetId, anchorIndex); });
       } else {
         btn.disabled = true;
-        btn.style.opacity = '0.3';
+        aipSet(btn, 'opacity', '0.3');
       }
     };
     arrow('‹', 'Previous branch', fork.prevId);
     const count = row.createEl('span', { text: `${fork.pos}/${fork.total}` });
-    count.style.fontVariantNumeric = 'tabular-nums';
-    count.style.minWidth = '28px';
-    count.style.textAlign = 'center';
+    count.addClass('aip-sa60a7eb5');
     arrow('›', 'Next branch', fork.nextId);
   }
 
@@ -16195,6 +18753,50 @@ class ChatView extends ItemView {
     }
     if (!(this._pendingEditFiles || []).length) this.editMode = false;
     if (changed) { this._refreshEditModeBtn?.(); this._saveDraftDebounced(); }
+  }
+
+  /**
+   * Paste (Ctrl/Cmd+V) and drag-and-drop of images and text files into the chat. Plain-text pastes and
+   * drags of notes are left to Obsidian; only real files are taken.
+   */
+  _installPasteAndDrop() {
+    const hasFiles = (dt) => !!dt && ((dt.files && dt.files.length > 0) || Array.from(dt.types || []).includes('Files'));
+    this.registerDomEvent(this.inputEl, 'paste', (e) => {
+      const files = e.clipboardData && e.clipboardData.files;
+      if (!files || !files.length) return;      // ordinary text: Obsidian pastes it
+      e.preventDefault();
+      this._addDroppedFiles(files);
+    });
+    if (this._dropRootInstalled) return;      // the view itself is wired once, even if the input is rebuilt
+    this._dropRootInstalled = true;
+    const root = this.contentEl;
+    let depth = 0;
+    const mark = (on) => { aipSet(root, 'outline', on ? '2px dashed var(--interactive-accent)' : ''); aipSet(root, 'outlineOffset', on ? '-4px' : ''); };
+    this.registerDomEvent(root, 'dragenter', (e) => { if (!hasFiles(e.dataTransfer)) return; e.preventDefault(); depth++; mark(true); });
+    this.registerDomEvent(root, 'dragover', (e) => { if (!hasFiles(e.dataTransfer)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; });
+    this.registerDomEvent(root, 'dragleave', (e) => { if (!hasFiles(e.dataTransfer)) return; depth = Math.max(0, depth - 1); if (!depth) mark(false); });
+    this.registerDomEvent(root, 'drop', (e) => {
+      if (!hasFiles(e.dataTransfer)) return;
+      e.preventDefault(); e.stopPropagation(); depth = 0; mark(false);
+      this._addDroppedFiles(e.dataTransfer.files);
+    });
+  }
+
+  async _addDroppedFiles(fileList) {
+    const caps = this.plugin.getImageCaps(this._activeProviderKey());
+    const readDataUrl = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+    const res = await ingestChatFiles(Array.from(fileList), {
+      readDataUrl,
+      readText: (file) => file.text(),
+      readBuffer: (file) => file.arrayBuffer(),
+      loadPdf: typeof loadPdfJs === 'function' ? loadPdfJs : null,
+      imagesAllowed: !!(caps && caps.analysis),
+      existingNames: new Set((this.pendingAttachments || []).map(a => a.name)),
+      push: (att) => { this.pendingAttachments = [...(this.pendingAttachments || []), att]; }
+    });
+    if (res.added.length) { this._refreshEditModeBtn?.(); this._saveDraftDebounced(); }
+    const msg = summarizeChatIngest(res);
+    if (msg) new Notice(msg, 6000);
   }
 
   async _onAttach() {
@@ -16890,17 +19492,7 @@ class ChatView extends ItemView {
 
       // ── Resend button ──────────────────────────────────────────────────
       const resendBtn = msgContainer.createEl('button', { cls: 'ai-resend-btn' });
-      resendBtn.style.marginTop = '10px';
-      resendBtn.style.padding = '6px 14px';
-      resendBtn.style.borderRadius = '6px';
-      resendBtn.style.border = '1px solid var(--background-modifier-border)';
-      resendBtn.style.background = 'var(--background-primary)';
-      resendBtn.style.color = 'var(--text-normal)';
-      resendBtn.style.cursor = 'pointer';
-      resendBtn.style.fontSize = '13px';
-      resendBtn.style.display = 'flex';
-      resendBtn.style.alignItems = 'center';
-      resendBtn.style.gap = '6px';
+      resendBtn.addClass('aip-s866345a6');
       const rsIcon = resendBtn.createSpan();
       setIcon(rsIcon, 'refresh-cw');
       resendBtn.createSpan().textContent = 'Resend';
@@ -17063,21 +19655,13 @@ class ChatView extends ItemView {
     _gs.liveBubble = progressContainer;
     _gs.liveBubbleView = this;
     if (this._isSessionVisible(_editSessionId) && this.chatEl) this.chatEl.appendChild(progressContainer);
-    progressContainer.style.marginBottom = '12px';
-    progressContainer.style.maxWidth     = '88%';
-    progressContainer.style.alignSelf    = 'flex-end';
+    aipSet(progressContainer, 'marginBottom', '12px');
+    aipSet(progressContainer, 'maxWidth', '88%');
+    aipSet(progressContainer, 'alignSelf', 'flex-end');
 
     const progressBubble = progressContainer.createDiv({ cls: 'ai-msg assistant' });
-    progressBubble.style.padding         = '12px 16px';
-    progressBubble.style.borderRadius    = '12px 12px 12px 4px';
-    progressBubble.style.background      = 'var(--background-secondary)';
-    progressBubble.style.color           = 'var(--text-muted)';
-    progressBubble.style.fontSize        = '14px';
-    progressBubble.style.fontStyle       = 'italic';
-    progressBubble.style.display         = 'flex';
-    progressBubble.style.alignItems      = 'center';
-    progressBubble.style.justifyContent  = 'space-between';
-    progressBubble.style.gap             = '10px';
+    progressBubble.addClass('aip-sd6c58dab');
+    aipSet(progressBubble, 'color', 'var(--text-muted)');
 
     const progressText = progressBubble.createSpan();
     progressText.innerHTML = `⏳ Analysing ${files.length} file${files.length !== 1 ? 's' : ''}` + threeDots();
@@ -17087,15 +19671,7 @@ class ChatView extends ItemView {
     let cancelled = false;
     if (files.length > 1) {
       const stopBtn = progressBubble.createEl('button', { text: 'Stop' });
-      stopBtn.style.flexShrink   = '0';
-      stopBtn.style.padding      = '4px 12px';
-      stopBtn.style.fontSize     = '12px';
-      stopBtn.style.fontStyle    = 'normal';
-      stopBtn.style.borderRadius = '5px';
-      stopBtn.style.border       = '1px solid var(--background-modifier-border)';
-      stopBtn.style.background   = 'var(--background-primary)';
-      stopBtn.style.color        = 'var(--text-normal)';
-      stopBtn.style.cursor       = 'pointer';
+      stopBtn.addClass('aip-sbd77f2f2');
       stopBtn.addEventListener('click', () => {
         cancelled = true;
         stopBtn.disabled = true;
@@ -17140,7 +19716,7 @@ class ChatView extends ItemView {
         return;
       }
       progressText.textContent = `⨉ Edit pipeline failed: ${e.message}`;
-      progressBubble.style.color = 'var(--text-error)';
+      aipSet(progressBubble, 'color', 'var(--text-error)');
       new Notice(`AI edit failed: ${e.message}`);
       return;
     }
@@ -17257,70 +19833,43 @@ class NamingTemplateModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.style.padding = '24px';
-    contentEl.style.minWidth = '560px';
-    contentEl.style.maxWidth = '680px';
+    aipSet(contentEl, 'padding', '24px');
+    aipSet(contentEl, 'minWidth', '560px');
+    aipSet(contentEl, 'maxWidth', '680px');
 
     // ── Header ──────────────────────────────────────────────────────────
     const header = contentEl.createEl('h2');
-    header.style.display = 'flex';
-    header.style.alignItems = 'center';
-    header.style.gap = '10px';
-    header.style.marginBottom = '20px';
+    header.addClass('aip-s8dad8c04');
     const hIcon = header.createSpan();
     setIcon(hIcon, 'type');
     header.appendChild(document.createTextNode('Auto-Naming Template'));
 
     // ── Template textarea ────────────────────────────────────────────────
     const templateLabel = contentEl.createEl('label', { text: 'Prompt Template:' });
-    templateLabel.style.display = 'block';
-    templateLabel.style.fontWeight = '600';
-    templateLabel.style.marginBottom = '6px';
+    templateLabel.addClass('aip-s3b4b316b');
 
     const desc = contentEl.createEl('div', {
       text: '{{message}} is replaced with the first user message.'
     });
-    desc.style.fontSize = '12px';
-    desc.style.color = 'var(--text-muted)';
-    desc.style.marginBottom = '10px';
+    desc.addClass('aip-s38275a45');
 
     const textarea = contentEl.createEl('textarea');
     textarea.value = this.plugin.settings.namingPromptTemplate
       || 'Based on this first message, generate a very short, concise title (maximum 5-6 words) for a conversation. The title should capture the main topic or intent. Return ONLY the title, no quotes, no explanations, no extra text, no punctuation at the end.\n\nFirst message: "{{message}}"\n\nConversation title:';
     textarea.rows = 7;
-    textarea.style.width = '100%';
-    textarea.style.padding = '12px';
-    textarea.style.borderRadius = '8px';
-    textarea.style.border = '1px solid var(--background-modifier-border)';
-    textarea.style.backgroundColor = 'var(--background-primary)';
-    textarea.style.color = 'var(--text-normal)';
-    textarea.style.fontFamily = 'monospace';
-    textarea.style.fontSize = '13px';
-    textarea.style.resize = 'vertical';
-    textarea.style.marginBottom = '20px';
+    textarea.addClass('aip-s3e5b5ad0');
 
     // ── Provider + Model row ─────────────────────────────────────────────
     const providerRow = contentEl.createDiv();
-    providerRow.style.display = 'flex';
-    providerRow.style.gap = '16px';
-    providerRow.style.marginBottom = '16px';
+    providerRow.addClass('aip-s87842f3f');
 
     // Provider dropdown
     const provWrap = providerRow.createDiv();
-    provWrap.style.flex = '1';
+    provWrap.addClass('aip-s2b6a960');
     const provLabel = provWrap.createEl('label', { text: 'AI Provider for Naming:' });
-    provLabel.style.display = 'block';
-    provLabel.style.fontSize = '12px';
-    provLabel.style.fontWeight = '600';
-    provLabel.style.marginBottom = '6px';
+    provLabel.addClass('aip-sd43a7b94');
     const providerSelect = provWrap.createEl('select');
-    providerSelect.style.width = '100%';
-    providerSelect.style.padding = '7px 10px';
-    providerSelect.style.borderRadius = '6px';
-    providerSelect.style.border = '1px solid var(--background-modifier-border)';
-    providerSelect.style.backgroundColor = 'var(--background-secondary)';
-    providerSelect.style.color = 'var(--text-normal)';
-    providerSelect.style.fontSize = '13px';
+    providerSelect.addClass('aip-se7100c27');
     const providerOptions = [
       { value: 'default',   label: 'Default (use active provider)' },
       { value: 'local',     label: 'Local AI' },
@@ -17337,36 +19886,24 @@ class NamingTemplateModal extends Modal {
 
     // Model text field — hidden when provider is 'default' (active provider owns the model)
     const modelWrap = providerRow.createDiv();
-    modelWrap.style.flex = '1';
+    modelWrap.addClass('aip-s2b6a960');
     const modelLabel = modelWrap.createEl('label', { text: 'Model Override (optional):' });
-    modelLabel.style.display = 'block';
-    modelLabel.style.fontSize = '12px';
-    modelLabel.style.fontWeight = '600';
-    modelLabel.style.marginBottom = '6px';
+    modelLabel.addClass('aip-sd43a7b94');
     const modelInput = modelWrap.createEl('input', { type: 'text' });
-    modelInput.style.width = '100%';
-    modelInput.style.padding = '7px 10px';
-    modelInput.style.borderRadius = '6px';
-    modelInput.style.border = '1px solid var(--background-modifier-border)';
-    modelInput.style.backgroundColor = 'var(--background-secondary)';
-    modelInput.style.color = 'var(--text-normal)';
-    modelInput.style.fontSize = '13px';
-    modelInput.style.fontFamily = 'monospace';
+    modelInput.addClass('aip-s938d2865');
 
     // Hint below model field
     const modelHint = modelWrap.createEl('div', {
       text: "Leave empty to use the provider's configured model."
     });
-    modelHint.style.fontSize = '11px';
-    modelHint.style.color = 'var(--text-muted)';
-    modelHint.style.marginTop = '5px';
+    modelHint.addClass('aip-sc109ecfc');
 
     // Per-provider placeholder defaults and value sync
     const PROVIDER_DEFAULTS = {
       local:     this.plugin.settings.localModel || 'llama2',
       openai:    this.plugin.settings.openaiModel || 'gpt-3.5-turbo',
       gemini:    this.plugin.settings.geminiModel || 'gemini-1.5-flash',
-      anthropic: this.plugin.settings.anthropicModel || 'claude-3-haiku-20240307',
+      anthropic: this.plugin.settings.anthropicModel || 'claude-haiku-5-5',
       custom:    '(your custom model name)',
     };
 
@@ -17374,7 +19911,7 @@ class NamingTemplateModal extends Modal {
       const selectedProvider = providerSelect.value;
       const isDefault = selectedProvider === 'default';
       // Hide the entire model column when 'default' is chosen — no override makes sense there
-      modelWrap.style.display = isDefault ? 'none' : '';
+      aipSet(modelWrap, 'display', isDefault ? 'none' : '');
       if (!isDefault) {
         modelInput.value = (this.plugin.settings.namingModels || {})[selectedProvider] || '';
         modelInput.placeholder = PROVIDER_DEFAULTS[selectedProvider] || '(provider default)';
@@ -17386,18 +19923,13 @@ class NamingTemplateModal extends Modal {
 
     // ── Parameters row ───────────────────────────────────────────────────
     const paramsRow = contentEl.createDiv();
-    paramsRow.style.display = 'flex';
-    paramsRow.style.gap = '16px';
-    paramsRow.style.marginBottom = '20px';
+    paramsRow.addClass('aip-sa3a1d754');
 
     const makeParamField = (label, key, type, min, max, step) => {
       const wrap = paramsRow.createDiv();
-      wrap.style.flex = '1';
+      wrap.addClass('aip-s2b6a960');
       const lbl = wrap.createEl('label', { text: label });
-      lbl.style.display = 'block';
-      lbl.style.fontSize = '12px';
-      lbl.style.fontWeight = '600';
-      lbl.style.marginBottom = '6px';
+      lbl.addClass('aip-sd43a7b94');
       const inp = wrap.createEl('input', { type });
       inp.value = this.plugin.settings[key] ?? '';
       if (type === 'range') {
@@ -17405,20 +19937,19 @@ class NamingTemplateModal extends Modal {
         const valDisplay = wrap.createEl('span', {
           text: ' ' + inp.value
         });
-        valDisplay.style.fontSize = '12px';
-        valDisplay.style.color = 'var(--text-muted)';
+        valDisplay.addClass('aip-s7fca1955');
         inp.addEventListener('input', () => {
           valDisplay.textContent = ' ' + inp.value;
           this.plugin.settings[key] = parseFloat(inp.value);
         });
       } else {
-        inp.style.width = '100%';
-        inp.style.padding = '6px 10px';
-        inp.style.borderRadius = '6px';
+        aipSet(inp, 'width', '100%');
+        aipSet(inp, 'padding', '6px 10px');
+        aipSet(inp, 'borderRadius', '6px');
         inp.style.border = '1px solid var(--background-modifier-border)';
-        inp.style.backgroundColor = 'var(--background-secondary)';
-        inp.style.color = 'var(--text-normal)';
-        inp.style.fontSize = '13px';
+        aipSet(inp, 'backgroundColor', 'var(--background-secondary)');
+        aipSet(inp, 'color', 'var(--text-normal)');
+        aipSet(inp, 'fontSize', '13px');
         inp.addEventListener('change', () => {
           this.plugin.settings[key] = parseFloat(inp.value);
         });
@@ -17432,45 +19963,25 @@ class NamingTemplateModal extends Modal {
 
     // ── Preview section ──────────────────────────────────────────────────
     const previewBox = contentEl.createDiv();
-    previewBox.style.background = 'var(--background-secondary)';
-    previewBox.style.borderRadius = '8px';
-    previewBox.style.padding = '16px';
-    previewBox.style.border = '1px solid var(--background-modifier-border)';
-    previewBox.style.marginBottom = '20px';
+    previewBox.addClass('aip-sa928b23');
 
     const previewTitle = previewBox.createEl('div', { text: 'Live Preview' });
-    previewTitle.style.fontWeight = '600';
-    previewTitle.style.marginBottom = '10px';
+    previewTitle.addClass('aip-s945f38a0');
 
     const previewInput = previewBox.createEl('input', { type: 'text' });
     previewInput.placeholder = 'Enter a sample message to test naming…';
-    previewInput.style.width = '100%';
-    previewInput.style.padding = '8px 12px';
-    previewInput.style.borderRadius = '6px';
-    previewInput.style.border = '1px solid var(--background-modifier-border)';
-    previewInput.style.backgroundColor = 'var(--background-primary)';
-    previewInput.style.color = 'var(--text-normal)';
-    previewInput.style.marginBottom = '10px';
+    previewInput.addClass('aip-sc02c8d3a');
 
     const previewResult = previewBox.createDiv();
-    previewResult.style.fontSize = '14px';
-    previewResult.style.minHeight = '32px';
-    previewResult.style.color = 'var(--text-muted)';
+    previewResult.addClass('aip-s2ce9c96a');
+    aipSet(previewResult, 'color', 'var(--text-muted)');
     previewResult.textContent = 'Result will appear here…';
 
     const testBtn = previewBox.createEl('button');
-    testBtn.style.padding = '7px 16px';
-    testBtn.style.borderRadius = '6px';
-    testBtn.style.border = '1px solid var(--background-modifier-border)';
-    testBtn.style.background = 'var(--interactive-accent)';
-    testBtn.style.color = 'var(--text-on-accent)';
-    testBtn.style.cursor = 'pointer';
-    testBtn.style.fontSize = '13px';
+    testBtn.addClass('aip-s762651');
     const testIcon = testBtn.createSpan();
     setIcon(testIcon, 'play');
-    testIcon.style.marginRight = '6px';
-    testIcon.style.display = 'inline-flex';
-    testIcon.style.verticalAlign = 'middle';
+    testIcon.addClass('aip-s417908ef');
     testBtn.createSpan().textContent = 'Test Naming';
 
     testBtn.addEventListener('click', async () => {
@@ -17481,10 +19992,10 @@ class NamingTemplateModal extends Modal {
       try {
         const result = await this.plugin.generateConversationName(msg);
         previewResult.textContent = result ? `"${result}"` : '(No result — check console)';
-        previewResult.style.color = result ? 'var(--text-normal)' : 'var(--text-error)';
+        aipSet(previewResult, 'color', result ? 'var(--text-normal)' : 'var(--text-error)');
       } catch (e) {
         previewResult.textContent = '⨉ ' + e.message;
-        previewResult.style.color = 'var(--text-error)';
+        aipSet(previewResult, 'color', 'var(--text-error)');
       } finally {
         testBtn.disabled = false;
       }
@@ -17492,14 +20003,7 @@ class NamingTemplateModal extends Modal {
 
     // ── Reset to default button ─────────────────────────────────────────
     const resetBtn = contentEl.createEl('button', { text: 'Reset to Default' });
-    resetBtn.style.padding = '7px 16px';
-    resetBtn.style.borderRadius = '6px';
-    resetBtn.style.border = '1px solid var(--background-modifier-border)';
-    resetBtn.style.background = 'var(--background-secondary)';
-    resetBtn.style.color = 'var(--text-normal)';
-    resetBtn.style.cursor = 'pointer';
-    resetBtn.style.fontSize = '13px';
-    resetBtn.style.marginRight = '10px';
+    resetBtn.addClass('aip-s30d23abb');
     resetBtn.addEventListener('click', () => {
       textarea.value = 'Based on this first message, generate a very short, concise title (maximum 5-6 words) for a conversation. The title should capture the main topic or intent. Return ONLY the title, no quotes, no explanations, no extra text, no punctuation at the end.\n\nFirst message: "{{message}}"\n\nConversation title:';
       new Notice('Template reset to default');
@@ -17507,20 +20011,11 @@ class NamingTemplateModal extends Modal {
 
     // ── Footer buttons ───────────────────────────────────────────────────
     const footer = contentEl.createDiv();
-    footer.style.display = 'flex';
-    footer.style.justifyContent = 'flex-end';
-    footer.style.gap = '10px';
+    footer.addClass('aip-sb9079d93');
     footer.appendChild(resetBtn);
 
     const saveBtn = footer.createEl('button', { text: 'Save' });
-    saveBtn.style.padding = '7px 20px';
-    saveBtn.style.borderRadius = '6px';
-    saveBtn.style.border = 'none';
-    saveBtn.style.background = 'var(--interactive-accent)';
-    saveBtn.style.color = 'var(--text-on-accent)';
-    saveBtn.style.cursor = 'pointer';
-    saveBtn.style.fontWeight = '600';
-    saveBtn.style.fontSize = '13px';
+    saveBtn.addClass('aip-s2cd68d6');
     saveBtn.addEventListener('click', () => {
       this.plugin.settings.namingPromptTemplate = textarea.value;
       this.plugin.settings.namingProvider       = providerSelect.value;
@@ -17558,29 +20053,15 @@ const SettingsMixin = {
    */
   buildSettingsUI(rootEl, { scrollable = false } = {}) {
     const tabsContainer = rootEl.createDiv({ cls: 'ai-settings-tabs' });
-    tabsContainer.style.display = 'flex';
-    tabsContainer.style.gap = '8px';
-    tabsContainer.style.marginBottom = '20px';
-    tabsContainer.style.borderBottom = '1px solid var(--background-modifier-border)';
-    tabsContainer.style.paddingBottom = '10px';
-    tabsContainer.style.flexWrap = 'wrap';
+    tabsContainer.addClass('aip-s4cb04ffb');
 
     const makeTab = (icon, label, active = false) => {
       const tab = tabsContainer.createEl('button', { cls: 'ai-tab-btn' + (active ? ' active' : '') });
       const iconSpan = tab.createSpan();
       setIcon(iconSpan, icon);
-      iconSpan.style.marginRight = '6px';
-      iconSpan.style.display = 'inline-flex';
+      iconSpan.addClass('aip-se480c315');
       tab.appendChild(document.createTextNode(label));
-      tab.style.padding = '10px 16px';
-      tab.style.border = 'none';
-      tab.style.background = 'transparent';
-      tab.style.color = 'var(--text-muted)';
-      tab.style.cursor = 'pointer';
-      tab.style.borderRadius = '6px';
-      tab.style.fontSize = '14px';
-      tab.style.display = 'flex';
-      tab.style.alignItems = 'center';
+      tab.addClass('aip-sf556fa09');
       return tab;
     };
 
@@ -17598,11 +20079,10 @@ const SettingsMixin = {
 
     const contentContainer = rootEl.createDiv({ cls: 'ai-settings-content' });
     if (scrollable) {
-      contentContainer.style.maxHeight = '400px';
-      contentContainer.style.overflowY = 'auto';
+      aipSet(contentContainer, 'maxHeight', '400px');
+      aipSet(contentContainer, 'overflowY', 'auto');
     }
-    contentContainer.style.paddingRight = '10px';
-    contentContainer.style.marginBottom = '20px';
+    contentContainer.addClass('aip-sea56ff8a');
 
     this.showLocalSettings(contentContainer);
     this.setActiveTab(localTab, allTabs.filter(t => t !== localTab));
@@ -17626,15 +20106,15 @@ const SettingsMixin = {
 
 setActiveTab(activeTab, otherTabs) {
   activeTab.classList.add('active');
-  activeTab.style.background = 'var(--interactive-accent)';
-  activeTab.style.color = 'var(--text-on-accent)';
-  activeTab.style.fontWeight = '600';
+  aipSet(activeTab, 'background', 'var(--interactive-accent)');
+  aipSet(activeTab, 'color', 'var(--text-on-accent)');
+  aipSet(activeTab, 'fontWeight', '600');
   
   otherTabs.forEach(tab => {
     tab.classList.remove('active');
-    tab.style.background = 'transparent';
-    tab.style.color = 'var(--text-muted)';
-    tab.style.fontWeight = 'normal';
+    aipSet(tab, 'background', 'transparent');
+    aipSet(tab, 'color', 'var(--text-muted)');
+    aipSet(tab, 'fontWeight', 'normal');
   });
 },
 
@@ -17642,18 +20122,13 @@ showLocalSettings(container) {
   container.empty();
   
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.style.background = 'var(--background-secondary)';
-  section.style.borderRadius = '8px';
-  section.style.padding = '20px';
-  section.style.marginBottom = '20px';
-  section.style.border = '1px solid var(--background-modifier-border)';
+  section.addClass('aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'monitor-speaker');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('Local Model Configuration'));
   
   const localBaseInput = this.createInputField(section, 'Base URL:', 'baseUrl', this.plugin.settings.baseUrl, 'text', 'http://127.0.0.1:11434');
@@ -17667,18 +20142,13 @@ showCloudSettings(container) {
   container.empty();
   
   const apiTypeSection = container.createDiv({ cls: 'ai-settings-section' });
-  apiTypeSection.style.background = 'var(--background-secondary)';
-  apiTypeSection.style.borderRadius = '8px';
-  apiTypeSection.style.padding = '20px';
-  apiTypeSection.style.marginBottom = '20px';
-  apiTypeSection.style.border = '1px solid var(--background-modifier-border)';
+  apiTypeSection.addClass('aip-s61b5fc4e');
   
   const h3 = apiTypeSection.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'server');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('Cloud Provider Selection'));
 
   this.createAPITypeSelector(apiTypeSection);
@@ -17689,10 +20159,7 @@ showCloudSettings(container) {
 
 createAPITypeSelector(container) {
   const row = container.createDiv({ cls: 'ai-api-type-selector' });
-  row.style.display = 'flex';
-  row.style.gap = '10px';
-  row.style.marginBottom = '20px';
-  row.style.flexWrap = 'wrap';
+  row.addClass('aip-sd16c59b3');
 
   const providers = [
     { id: 'openai', name: 'OpenAI', icon: 'cpu' },
@@ -17708,27 +20175,18 @@ createAPITypeSelector(container) {
     
     const iconSpan = btn.createSpan();
     setIcon(iconSpan, provider.icon);
-    iconSpan.style.marginRight = '6px';
-    iconSpan.style.display = 'inline-flex';
-    iconSpan.style.verticalAlign = 'middle';
+    iconSpan.addClass('aip-s417908ef');
     
     const textSpan = btn.createSpan();
     textSpan.textContent = provider.name;
-    textSpan.style.verticalAlign = 'middle';
+    textSpan.addClass('aip-s5f8df685');
     
-    btn.style.flex = '1';
-    btn.style.minWidth = '120px';
-    btn.style.padding = '12px';
-    btn.style.borderRadius = '8px';
+    btn.addClass('aip-se1531a37');
     btn.style.border = '2px solid';
-    btn.style.background = 'var(--background-secondary)';
-    btn.style.color = 'var(--text-normal)';
-    btn.style.cursor = 'pointer';
-    btn.style.fontSize = '14px';
-    btn.style.fontWeight = '600';
+    aipSet(btn, 'background', 'var(--background-secondary)');
     
     if (this.plugin.settings.cloudApiType === provider.id) {
-      btn.style.background = 'var(--background-primary)';
+      aipSet(btn, 'background', 'var(--background-primary)');
       btn.style.borderWidth = '3px';
     }
 
@@ -17739,12 +20197,12 @@ createAPITypeSelector(container) {
       
       document.querySelectorAll('.ai-provider-btn').forEach(b => {
         b.classList.remove('active');
-        b.style.background = 'var(--background-secondary)';
+        aipSet(b, 'background', 'var(--background-secondary)');
         b.style.borderWidth = '2px';
       });
       
       btn.classList.add('active');
-      btn.style.background = 'var(--background-primary)';
+      aipSet(btn, 'background', 'var(--background-primary)');
       btn.style.borderWidth = '3px';
       
       this.showSpecificAPISettings(document.querySelector('.ai-api-settings-container'));
@@ -17773,18 +20231,13 @@ showSpecificAPISettings(container) {
 
 showOpenAISettings(container) {
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.style.background = 'var(--background-secondary)';
-  section.style.borderRadius = '8px';
-  section.style.padding = '20px';
-  section.style.marginBottom = '20px';
-  section.style.border = '1px solid var(--background-modifier-border)';
+  section.addClass('aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'cpu');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('OpenAI Configuration'));
 
   const openaiKeyInput = this.createInputField(section, 'API Key:', 'openaiApiKey', 
@@ -17802,18 +20255,13 @@ showOpenAISettings(container) {
 
 showGeminiSettings(container) {
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.style.background = 'var(--background-secondary)';
-  section.style.borderRadius = '8px';
-  section.style.padding = '20px';
-  section.style.marginBottom = '20px';
-  section.style.border = '1px solid var(--background-modifier-border)';
+  section.addClass('aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'sparkles');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('Google Gemini Configuration'));
   
   const geminiKeyInput = this.createInputField(section, 'API Key:', 'geminiApiKey', 
@@ -17828,50 +20276,54 @@ showGeminiSettings(container) {
 
 showAnthropicSettings(container) {
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.style.background = 'var(--background-secondary)';
-  section.style.borderRadius = '8px';
-  section.style.padding = '20px';
-  section.style.marginBottom = '20px';
-  section.style.border = '1px solid var(--background-modifier-border)';
+  section.addClass('aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'cloud');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('Anthropic Claude Configuration'));
 
   const anthropicKeyInput = this.createInputField(section, 'API Key:', 'anthropicApiKey', 
     this.plugin.settings.anthropicApiKey, 'password');
   
-  this.createModelField(section, 'Model:', 'anthropicModel', 'claude-3-haiku-20240307', 'anthropic', [anthropicKeyInput]);
+  this.createModelField(section, 'Model:', 'anthropicModel', 'claude-haiku-5-5', 'anthropic', [anthropicKeyInput]);
   
   this.createTestConnectionButton(section, () => new AnthropicProvider(this.plugin), 'anthropic');
 },
 
 showCustomSettings(container) {
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.style.background = 'var(--background-secondary)';
-  section.style.borderRadius = '8px';
-  section.style.padding = '20px';
-  section.style.marginBottom = '20px';
-  section.style.border = '1px solid var(--background-modifier-border)';
+  section.addClass('aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'settings');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('Custom API Configuration'));
+
+  // Presets: pick a service and the endpoint is filled in; then add your key and refresh the model list.
+  let headersTextEl = null, templateTextEl = null;
+  const presetRow = aipRow(section, 'Preset (fills in the endpoint for you):');
+  const presetNow = detectCustomPreset(this.plugin.settings);
+  const presetSelect = aipSelect(presetRow, [{ value: '', text: 'Custom (enter the endpoint yourself)' }, ...CUSTOM_PROVIDER_PRESETS.map(p => ({ value: p.id, text: p.name }))], presetNow);
 
   const customKeyInput = this.createInputField(section, 'API Key:', 'customApiKey', this.plugin.settings.customApiKey, 'password');
   const customEpInput  = this.createInputField(section, 'Endpoint URL:', 'customEndpoint', this.plugin.settings.customEndpoint, 'text');
+  presetSelect.addEventListener('change', (e) => {
+    if (!applyCustomPreset(this.plugin.settings, e.target.value)) return;   // "Custom" leaves everything as it is
+    customEpInput.value = this.plugin.settings.customEndpoint;
+    if (headersTextEl) headersTextEl.value = this.plugin.settings.customHeaders;
+    if (templateTextEl) templateTextEl.value = this.plugin.settings.customBodyTemplate;
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+    new Notice('Endpoint filled in. Add your API key, then refresh the model list.');
+  });
   this.createModelField(section, 'Model Name:', 'customModel', '', 'custom', [customKeyInput, customEpInput]);
   
   const row = section.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom = '16px';
+  row.addClass('aip-s50fbb219');
   
   row.createEl('label', { text: 'HTTP Headers (JSON):' }).style.display = 'block';
   
@@ -17879,20 +20331,14 @@ showCustomSettings(container) {
     text: this.plugin.settings.customHeaders || '{}',
     rows: 3
   });
-  headersText.style.width = '100%';
-  headersText.style.padding = '10px 14px';
-  headersText.style.borderRadius = '8px';
-  headersText.style.border = '1px solid var(--background-modifier-border)';
-  headersText.style.backgroundColor = 'var(--background-primary)';
-  headersText.style.color = 'var(--text-normal)';
-  headersText.style.fontSize = '14px';
-  headersText.style.fontFamily = 'monospace';
+  headersTextEl = headersText;
+  headersText.addClass('aip-s57bd3956');
   headersText.addEventListener('change', (e) => {
     this.plugin.settings.customHeaders = e.target.value;
   });
 
   const row2 = section.createDiv({ cls: 'ai-settings-row' });
-  row2.style.marginBottom = '16px';
+  row2.addClass('aip-s50fbb219');
   
   row2.createEl('label', { text: 'Body Template (JSON):' }).style.display = 'block';
   
@@ -17900,14 +20346,8 @@ showCustomSettings(container) {
     text: this.plugin.settings.customBodyTemplate || '{"messages": {{messages}}, "model": "{{model}}"}',
     rows: 4
   });
-  templateText.style.width = '100%';
-  templateText.style.padding = '10px 14px';
-  templateText.style.borderRadius = '8px';
-  templateText.style.border = '1px solid var(--background-modifier-border)';
-  templateText.style.backgroundColor = 'var(--background-primary)';
-  templateText.style.color = 'var(--text-normal)';
-  templateText.style.fontSize = '14px';
-  templateText.style.fontFamily = 'monospace';
+  templateTextEl = templateText;
+  templateText.addClass('aip-s57bd3956');
   templateText.addEventListener('change', (e) => {
     this.plugin.settings.customBodyTemplate = e.target.value;
   });
@@ -17918,25 +20358,18 @@ showCustomSettings(container) {
 /** A titled settings card (the look every tab shares). Returns the card element. */
 _settingsCard(container, icon, title, hint) {
   const card = container.createDiv({ cls: 'ai-settings-section' });
-  card.style.background = 'var(--background-secondary)';
-  card.style.borderRadius = '8px';
-  card.style.padding = '20px';
-  card.style.marginBottom = '20px';
-  card.style.border = '1px solid var(--background-modifier-border)';
+  card.addClass('aip-s61b5fc4e');
 
   const h3 = card.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, icon);
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode(title));
 
   if (hint) {
     const p = card.createEl('p');
-    p.style.fontSize = '13px';
-    p.style.color = 'var(--text-muted)';
-    p.style.marginTop = '0';
+    p.addClass('aip-s3ee33b37');
     p.textContent = hint;
   }
   return card;
@@ -17952,6 +20385,10 @@ showGeneralSettings(container) {
   this.createInputField(section, 'Timeout (ms):', 'timeoutMs', this.plugin.settings.timeoutMs, 'number', '120000');
   this.createToggleButton(section, 'Auto-check health on startup:', 'autoCheckHealth', this.plugin.settings.autoCheckHealth, true);
   this.createToggleButton(section, 'Show token counter:', 'showTokenCounter', this.plugin.settings.showTokenCounter);
+  this.createToggleButton(section, 'Prompt caching (Anthropic): reuse the unchanged start of each request (tools, instructions, earlier messages) so repeated rounds cost less and start faster:', 'promptCaching', this.plugin.settings.promptCaching, true);
+  const areaRow = aipRow(section, 'The brain icon and “Open AI Assistant” open the chat in:');
+  aipSelect(areaRow, [{ value: 'sidebar', text: 'The sidebar' }, { value: 'tab', text: 'A tab in the main area (chat page)' }],
+    this.plugin.settings.defaultOpenArea || 'sidebar', (v) => { this.plugin.settings.defaultOpenArea = v; this.plugin.saveSettings(); });
   this.createToggleButton(section, 'Auto-scroll chat while streaming responses:', 'autoScrollOnStream', this.plugin.settings.autoScrollOnStream);
   this.createToggleButton(section, 'Request and show the model\'s reasoning when a reasoning level is selected:', 'showReasoning', this.plugin.settings.showReasoning);
   this.createToggleButton(section, 'Mentions: @note, @folder and #tag in the message box:', 'mentionsEnabled', this.plugin.settings.mentionsEnabled);
@@ -17964,9 +20401,9 @@ showGeneralSettings(container) {
   if (!(stg.messageCollapseLines >= 1)) stg.messageCollapseLines = 1;
   const collapseSlider = this.createSliderField(section, 'Collapse user messages longer than N lines:', 'messageCollapseLines', stg.messageCollapseLines, 1, 20, 1);
   const collapseRow = collapseSlider.parentElement;
-  collapseRow.style.display = stg.messageCollapseEnabled ? '' : 'none';
+  aipSet(collapseRow, 'display', stg.messageCollapseEnabled ? '' : 'none');
   this.createToggleButton(section, 'Collapse long user messages:', 'messageCollapseEnabled', stg.messageCollapseEnabled, false, (on) => {
-    collapseRow.style.display = on ? '' : 'none';
+    aipSet(collapseRow, 'display', on ? '' : 'none');
   });
   section.insertBefore(section.lastElementChild, collapseRow);
 },
@@ -17989,16 +20426,60 @@ showAgentSettings(container) {
   const tools = this._settingsCard(container, 'plug', 'Tools & Integrations');
   let mcpRow = null;
   this.createToggleButton(tools, 'MCP servers: give the AI extra tools from MCP servers (each one asks before it runs):', 'mcpEnabled',
-    this.plugin.settings.mcpEnabled, false, (on) => { if (mcpRow) mcpRow.style.display = on ? 'block' : 'none'; this.plugin.mcp.sync().catch(() => {}); });
+    this.plugin.settings.mcpEnabled, false, (on) => { if (mcpRow) aipSet(mcpRow, 'display', on ? 'block' : 'none'); this.plugin.mcp.sync().catch(() => {}); });
   mcpRow = this._createMcpSection(tools);
   let searchRow = null;
   this.createToggleButton(tools, 'Web search: let the AI look things up on the web:', 'webSearchEnabled',
-    this.plugin.settings.webSearchEnabled, false, (on) => { if (searchRow) searchRow.style.display = on ? 'block' : 'none'; });
+    this.plugin.settings.webSearchEnabled, false, (on) => { if (searchRow) aipSet(searchRow, 'display', on ? 'block' : 'none'); });
   searchRow = this._createWebSearchSection(tools);
   this.createToggleButton(tools, 'Notifications: let the AI show a short notification, for example when a long or scheduled task is done (adds a tool to every request):', 'aiNotifications', this.plugin.settings.aiNotifications, false, () => this.plugin.registerFeatureTools());
+  this.createToggleButton(tools, 'Tell me when a long reply is finished:', 'notifyOnDone', this.plugin.settings.notifyOnDone, false);
+  this.createToggleButton(tools, 'Tell me when the AI is waiting for my permission or review:', 'notifyOnPermission', this.plugin.settings.notifyOnPermission, false);
+  this.createToggleButton(tools, 'Play a short sound with these notices:', 'notifySound', this.plugin.settings.notifySound, false);
+  this.createToggleButton(tools, 'Only when Obsidian is not the window in front:', 'notifyOnlyWhenAway', this.plugin.settings.notifyOnlyWhenAway, true);
+  // ── Vault search ──
+  this.createToggleButton(tools, 'Vault search: keep a local index of your notes (titles, headings, tags, text) for the search window, Relevant Notes and the AI. Stored in the plugin folder:', 'vaultSearchEnabled', this.plugin.settings.vaultSearchEnabled, true, () => this.plugin.syncVaultSearchTool());
+  this.createToggleButton(tools, 'Also search saved AI conversations (the Conversations folder):', 'vaultSearchIncludeChats', this.plugin.settings.vaultSearchIncludeChats, false, () => { if (this.plugin._vaultIndex) this.plugin.vaultIndex.refresh({ force: true }).catch(() => {}); });
+  const exRow = aipRow(tools, 'Folders left out of the index (one per line):');
+  const exArea = exRow.createEl('textarea', { text: (this.plugin.settings.vaultSearchExclude || []).join('\n'), cls: 'aip-textarea aip-mono' });
+  exArea.rows = 3;
+  exArea.placeholder = 'Templates\nArchive';
+  exArea.addEventListener('change', (e) => {
+    this.plugin.settings.vaultSearchExclude = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+    if (this.plugin._vaultIndex) this.plugin.vaultIndex.refresh().catch(() => {});
+  });
+
+  // ── YouTube transcripts ──
+  this.createToggleButton(tools, 'YouTube transcripts: let the AI read the captions of a YouTube link you share:', 'youtubeEnabled', this.plugin.settings.youtubeEnabled, true, () => this.plugin.syncYouTubeTool());
+  const ytRow = aipRow(tools, 'Folder for downloaded transcripts, and the caption language to prefer (for example en, ar, fr):');
+  const ytFolder = ytRow.createEl('input', { cls: 'aip-input' });
+  ytFolder.type = 'text';
+  ytFolder.value = this.plugin.settings.youtubeFolder || 'YouTube';
+  ytFolder.addEventListener('change', (e) => { this.plugin.settings.youtubeFolder = e.target.value.trim() || 'YouTube'; this.plugin.saveSettings(); });
+  const ytLang = ytRow.createEl('input', { cls: 'aip-input aip-input-num' });
+  ytLang.type = 'text';
+  ytLang.value = this.plugin.settings.youtubeLanguage || 'en';
+  ytLang.addEventListener('change', (e) => { this.plugin.settings.youtubeLanguage = e.target.value.trim().toLowerCase() || 'en'; this.plugin.saveSettings(); });
+
+  // ── Custom commands and the debug log ──
+  const ccRow = aipRow(tools, 'Custom commands: prompts you define once and run from the command palette (Run custom command), on a selection (Apply custom command) or from the chat:');
+  (this.plugin.settings.customCommands || []).forEach(cmd => {
+    const line = ccRow.createDiv({ cls: 'aip-modal-actions' });
+    line.createDiv({ text: cmd.name, cls: 'aip-label' });
+    line.createEl('button', { text: 'Edit', cls: 'aip-btn' }).addEventListener('click', () => new CustomCommandModal(this.app, this.plugin, cmd, () => this.display()).open());
+  });
+  ccRow.createEl('button', { text: 'Add custom command', cls: 'aip-btn' }).addEventListener('click', () => new CustomCommandModal(this.app, this.plugin, null, () => this.display()).open());
+  this.createToggleButton(tools, 'Debug log: keep a log of what the plugin does in its folder (view it with “Open log”; it contains file names, never your keys):', 'debugMode', this.plugin.settings.debugMode, false);
+
+  const minRow = aipRow(tools, 'A reply counts as long after this many seconds (5–600):');
+  aipNumber(minRow, { min: 5, max: 600, value: this.plugin.settings.notifyMinSeconds || 20, fallback: 20 }, (n) => {
+    this.plugin.settings.notifyMinSeconds = n;
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
   let hooksRow = null;
   this.createToggleButton(tools, 'Event hooks: run a command or skill before file writes, after replies, or when the plugin loads:', 'hooksEnabled',
-    this.plugin.settings.hooksEnabled, false, (on) => { if (hooksRow) hooksRow.style.display = on ? 'block' : 'none'; });
+    this.plugin.settings.hooksEnabled, false, (on) => { if (hooksRow) aipSet(hooksRow, 'display', on ? 'block' : 'none'); });
   hooksRow = this._createHooksSection(tools);
 
   this._createPermissionsSection(container, 'tools');
@@ -18008,69 +20489,41 @@ showAgentSettings(container) {
     'Free, runs on your own Cloudflare account, works with every provider, on desktop and phone. Set it up once here; no terminal needed.');
   const relayHead = relay.querySelector('h3');
   const relayTools = relayHead.createSpan();
-  relayTools.style.display = 'inline-flex';
-  relayTools.style.alignItems = 'center';
-  relayTools.style.gap = '6px';
-  relayTools.style.marginRight = '10px';
+  relayTools.addClass('aip-sde8ef8b3');
   
   const roundBtn = (level, text, size, fontSize, label) => {
     const b = level.createEl('button', { text, attr: { type: 'button', 'aria-label': label, title: label } });
-    b.style.width = size + 'px';
-    b.style.height = size + 'px';
-    b.style.minWidth = size + 'px';
-    b.style.borderRadius = '50%';
-    b.style.padding = '0';
-    b.style.fontSize = fontSize + 'px';
-    b.style.fontWeight = '600';
-    b.style.lineHeight = '1';
-    b.style.display = 'inline-flex';
-    b.style.alignItems = 'center';
-    b.style.justifyContent = 'center';
-    b.style.flexShrink = '0';
-    b.style.cursor = 'pointer';
-    b.style.border = '1px solid var(--background-modifier-border)';
-    b.style.background = 'var(--background-primary)';
-    b.style.color = 'var(--text-normal)';
+    aipSet(b, 'width', size + 'px');
+    aipSet(b, 'height', size + 'px');
+    aipSet(b, 'minWidth', size + 'px');
+    b.addClass('aip-s7c3e49dd');
+    aipSet(b, 'fontSize', fontSize + 'px');
     return b;
   };
   const infoBtn = roundBtn(relayTools, 'i', 26, 14, 'How to get the token');
 
   const steps = relay.createDiv();
-  steps.style.display = 'none';
-  steps.style.fontSize = '13px';
-  steps.style.color = 'var(--text-muted)';
-  steps.style.whiteSpace = 'pre-wrap';
-  steps.style.padding = '10px 12px';
-  steps.style.marginBottom = '12px';
-  steps.style.borderRadius = '8px';
-  steps.style.border = '1px solid var(--background-modifier-border)';
-  steps.style.background = 'var(--background-primary)';
+  steps.addClass('aip-sca5caa77');
+  aipSet(steps, 'display', 'none');
   steps.textContent = '1. Tap the "Open" circle to go to Cloudflare. If it asks, sign in, then search for "API Tokens" and open it.\n2. Tap Create Token, pick the "Edit Cloudflare Workers" template, then Continue and Create Token, and copy the token.\n3. Paste it below and tap "Set up relay".';
-  infoBtn.addEventListener('click', () => { steps.style.display = steps.style.display === 'none' ? 'block' : 'none'; });
+  infoBtn.addEventListener('click', () => { aipSet(steps, 'display', aipGet(steps, 'display') === 'none' ? 'block' : 'none'); });
   const openBtn = roundBtn(steps, 'Open', 34, 10, 'Open the Cloudflare API Tokens page'); openBtn.addEventListener('click', () => window.open('https://dash.cloudflare.com/profile/api-tokens'));
 
   const relayStatus = relay.createDiv();
 
   const field = (label, type, placeholder) => {
     const row = relay.createDiv({ cls: 'ai-settings-row' });
-    row.style.marginBottom = '12px';
+    row.addClass('aip-sd02f232d');
     row.createEl('label', { text: label }).style.display = 'block';
     const input = row.createEl('input', { type, placeholder });
-    input.style.width = '100%';
-    input.style.padding = '10px 14px';
-    input.style.borderRadius = '8px';
-    input.style.border = '1px solid var(--background-modifier-border)';
-    input.style.backgroundColor = 'var(--background-primary)';
-    input.style.color = 'var(--text-normal)';
-    input.style.boxSizing = 'border-box';
+    input.addClass('aip-sf0f51fd6');
     return input;
   };
   const cfTokenInput = field('Cloudflare token:', 'password', 'Paste here');
   const cfAccountInput = field('Account ID:', 'text', 'Paste here (Optional)');
 
   const progress = relay.createDiv();
-  progress.style.fontSize = '13px';
-  progress.style.margin = '8px 0';
+  progress.addClass('aip-scb4b9e1e');
   const setupBtn = relay.createEl('button', { text: stg.relayUrl ? 'Set up relay again / update' : 'Set up relay', attr: { type: 'button' } });
   setupBtn.classList.add('mod-cta');
   setupBtn.addEventListener('click', async () => {
@@ -18092,11 +20545,13 @@ showAgentSettings(container) {
 _createConversationOptions(container) {
   const section = this._settingsCard(container, 'sliders-horizontal', 'Conversation Options');
   this.createInputField(section, 'Conversations Folder:', 'conversationsFolder', this.plugin.settings.conversationsFolder, 'text', 'AI Conversations');
+  this.createInputField(section, 'File name for saved conversations (tokens: {title} {date} {time} {year} {month} {day} {id}):', 'conversationNameTemplate', this.plugin.settings.conversationNameTemplate, 'text', '{date} {title}');
+  this.createToggleButton(section, 'Autosave: keep a Markdown note of each conversation up to date in that folder after every reply. A note you edit yourself is never overwritten (autosave pauses for it):', 'autosaveConversations', this.plugin.settings.autosaveConversations, false);
   this._createExportTemplateField(section);
   let editingRow = null;
   this.createToggleButton(section, 'Conversation branching (edit or branch a message and keep what followed):', 'conversationBranching',
     this.plugin.settings.conversationBranching, false, (on) => {
-      if (editingRow) editingRow.style.display = on ? 'block' : 'none';
+      if (editingRow) aipSet(editingRow, 'display', on ? 'block' : 'none');
       // reply bubbles get (or lose) their Branch menu
       this.plugin.app.workspace.getLeavesOfType(VIEW_TYPE).concat(this.plugin.app.workspace.getLeavesOfType(VIEW_TYPE_CHAT_PAGE))
         .forEach(leaf => { if (leaf.view instanceof ChatView) leaf.view._renderMessages(); });
@@ -18104,7 +20559,7 @@ _createConversationOptions(container) {
   editingRow = this._createEditingMessageField(section);
   let searchSourceRow = null;
   this.createToggleButton(section, 'Chat history search: bring relevant parts of earlier chats into context (searched on this device):', 'chatSearchEnabled',
-    this.plugin.settings.chatSearchEnabled, false, (on) => { if (searchSourceRow) searchSourceRow.style.display = on ? 'block' : 'none'; });
+    this.plugin.settings.chatSearchEnabled, false, (on) => { if (searchSourceRow) aipSet(searchSourceRow, 'display', on ? 'block' : 'none'); });
   searchSourceRow = this._createSelectField(section, 'Search in:', 'chatSearchSource', [
     { value: 'sessions', text: 'Conversations in the chat list' },
     { value: 'saved',    text: 'Saved conversation notes (in the Conversations Folder)' },
@@ -18112,7 +20567,7 @@ _createConversationOptions(container) {
   ], 'sessions', !!this.plugin.settings.chatSearchEnabled);
   let thresholdRow = null;
   this.createToggleButton(section, 'Context compression: summarize the earliest messages near the model\'s context limit (cloud models only):', 'contextCompression',
-    this.plugin.settings.contextCompression, false, (on) => { if (thresholdRow) thresholdRow.style.display = on ? 'block' : 'none'; });
+    this.plugin.settings.contextCompression, false, (on) => { if (thresholdRow) aipSet(thresholdRow, 'display', on ? 'block' : 'none'); });
   thresholdRow = this._createSelectField(section, 'Start summarizing at:', 'contextCompressionThreshold',
     [50, 60, 70, 80, 90].map(v => ({ value: String(v), text: `${v}% of the context window` })), '80', !!this.plugin.settings.contextCompression, (v) => Number(v));
 },
@@ -18129,12 +20584,12 @@ _createReviewCard(container) {
 _createMcpSection(container) {
   const plugin = this.plugin;
   const wrap = container.createDiv({ cls: 'ai-settings-row' });
-  wrap.style.marginBottom = '16px';
-  wrap.style.display = plugin.settings.mcpEnabled ? 'block' : 'none';
+  wrap.addClass('aip-s50fbb219');
+  aipSet(wrap, 'display', plugin.settings.mcpEnabled ? 'block' : 'none');
 
-  const style = (el) => { el.style.width = '100%'; el.style.boxSizing = 'border-box'; el.style.padding = '8px'; el.style.marginTop = '4px'; el.style.borderRadius = '6px'; el.style.border = '1px solid var(--background-modifier-border)'; el.style.backgroundColor = 'var(--background-primary)'; el.style.color = 'var(--text-normal)'; return el; };
-  const small = (el, text) => { el.style.fontSize = '12px'; el.style.color = 'var(--text-muted)'; el.style.marginTop = '4px'; el.textContent = text; return el; };
-  const btn = (parent, text, onClick) => { const b = parent.createEl('button', { text, attr: { type: 'button' } }); b.style.minHeight = '36px'; b.style.padding = '0 12px'; b.style.cursor = 'pointer'; b.addEventListener('click', onClick); return b; };
+  const style = (el) => { aipSet(el, 'width', '100%'); aipSet(el, 'boxSizing', 'border-box'); aipSet(el, 'padding', '8px'); aipSet(el, 'marginTop', '4px'); aipSet(el, 'borderRadius', '6px'); el.style.border = '1px solid var(--background-modifier-border)'; aipSet(el, 'backgroundColor', 'var(--background-primary)'); aipSet(el, 'color', 'var(--text-normal)'); return el; };
+  const small = (el, text) => { aipSet(el, 'fontSize', '12px'); aipSet(el, 'color', 'var(--text-muted)'); aipSet(el, 'marginTop', '4px'); el.textContent = text; return el; };
+  const btn = (parent, text, onClick) => { const b = parent.createEl('button', { text, attr: { type: 'button' } }); aipSet(b, 'minHeight', '36px'); aipSet(b, 'padding', '0 12px'); aipSet(b, 'cursor', 'pointer'); b.addEventListener('click', onClick); return b; };
   let timer = null;
   const signIns = new Map();      // server id → AbortController of a sign-in that is waiting for the browser
   const authMsgs = new Map();     // server id → why the last sign-in failed
@@ -18161,11 +20616,11 @@ _createMcpSection(container) {
 
     servers.forEach((server, i) => {
       const card = wrap.createDiv();
-      card.style.border = '1px solid var(--background-modifier-border)'; card.style.borderRadius = '8px'; card.style.padding = '10px'; card.style.margin = '8px 0';
+      card.style.border = '1px solid var(--background-modifier-border)'; aipSet(card, 'borderRadius', '8px'); aipSet(card, 'padding', '10px'); aipSet(card, 'margin', '8px 0');
       let msg = null;
-      const showErr = (text) => { if (msg) { msg.textContent = text; msg.style.display = text ? 'block' : 'none'; } };
+      const showErr = (text) => { if (msg) { msg.textContent = text; aipSet(msg, 'display', text ? 'block' : 'none'); } };
       const field = (label, attrs, value, onChange) => {
-        const l = card.createEl('label', { text: label }); l.style.display = 'block'; l.style.marginTop = '8px';
+        const l = card.createEl('label', { text: label }); aipSet(l, 'display', 'block'); aipSet(l, 'marginTop', '8px');
         const input = style(card.createEl('input', { attr: attrs }));
         input.value = value || '';
         input.addEventListener('change', () => { onChange(input.value.trim(), input); });
@@ -18178,13 +20633,13 @@ _createMcpSection(container) {
       };
       /** A list of NAME + masked value pairs (custom headers, environment variables); values go to the secret storage. */
       const pairs = (label, key, prefix, nameError, max, addLabel, namePlaceholder) => {
-        const l = card.createEl('label', { text: label }); l.style.display = 'block'; l.style.marginTop = '10px';
+        const l = card.createEl('label', { text: label }); aipSet(l, 'display', 'block'); aipSet(l, 'marginTop', '10px');
         if (!Array.isArray(server[key])) server[key] = [];
         const list = server[key];
         list.forEach((item, idx) => {
-          const row = card.createDiv(); row.style.display = 'flex'; row.style.gap = '6px'; row.style.marginTop = '4px'; row.style.alignItems = 'center';
+          const row = card.createDiv(); aipSet(row, 'display', 'flex'); aipSet(row, 'gap', '6px'); aipSet(row, 'marginTop', '4px'); aipSet(row, 'alignItems', 'center');
           const name = style(row.createEl('input', { attr: { type: 'text', autocomplete: 'off', placeholder: namePlaceholder } }));
-          name.value = item.name || ''; name.style.marginTop = '0'; name.style.flex = '1'; name.style.minWidth = '0';
+          name.value = item.name || ''; aipSet(name, 'marginTop', '0'); aipSet(name, 'flex', '1'); aipSet(name, 'minWidth', '0');
           name.addEventListener('change', () => {
             const v = name.value.trim();
             const err = nameError(v, list, idx);
@@ -18193,7 +20648,7 @@ _createMcpSection(container) {
           });
           const secretName = `${prefix}-${server.id}-${item.k}`;
           const val = style(row.createEl('input', { attr: { type: 'password', autocomplete: 'off', placeholder: plugin.getSecret(secretName) ? '•••••••• (saved)' : 'Value' } }));
-          val.style.marginTop = '0'; val.style.flex = '1'; val.style.minWidth = '0';
+          aipSet(val, 'marginTop', '0'); aipSet(val, 'flex', '1'); aipSet(val, 'minWidth', '0');
           val.addEventListener('change', () => {
             const v = val.value.trim();
             if (!v) return;
@@ -18203,7 +20658,7 @@ _createMcpSection(container) {
           btn(row, 'Remove', () => { plugin.setSecret(secretName, ''); list.splice(idx, 1); save(); resync(); render(); });
         });
         const add = btn(card, addLabel, () => { list.push({ name: '', k: mcpNewKey() }); save(); render(); });
-        add.style.marginTop = '6px';
+        aipSet(add, 'marginTop', '6px');
         if (list.length >= max) add.disabled = true;
       };
       const headerNameError = (v, list, idx) => mcpHeaderNameError(v) || (v && list.some((h, j) => j !== idx && String(h.name || '').toLowerCase() === v.toLowerCase()) ? 'That header is already in the list.' : '');
@@ -18213,7 +20668,7 @@ _createMcpSection(container) {
       const mode = mcpAuthMode(server);
       if (server.transport === 'http') {
         field('Address', { type: 'text', placeholder: 'https://example.com/mcp' }, server.url, (v) => { server.url = v; save(); resync(); });
-        const ml = card.createEl('label', { text: 'Access' }); ml.style.display = 'block'; ml.style.marginTop = '8px';
+        const ml = card.createEl('label', { text: 'Access' }); aipSet(ml, 'display', 'block'); aipSet(ml, 'marginTop', '8px');
         const sel = style(card.createEl('select'));
         [['bearer', 'Bearer token'], ['oauth', 'OAuth sign-in'], ['none', 'None']].forEach(([v, t]) => { const o = sel.createEl('option', { value: v, text: t }); if (v === mode) o.selected = true; });
         sel.addEventListener('change', () => { server.authMode = sel.value; save(); resync(); render(); });
@@ -18241,13 +20696,13 @@ _createMcpSection(container) {
         });
         small(card.createEl('div'), 'In Termux: npx -y supergateway --stdio "your command" --outputTransport streamableHttp --port 8000');
       }
-      msg = card.createEl('div'); small(msg, ''); msg.style.color = 'var(--text-error)'; msg.style.display = 'none';
+      msg = card.createEl('div'); small(msg, ''); aipSet(msg, 'color', 'var(--text-error)'); aipSet(msg, 'display', 'none');
       const signing = signIns.get(server.id);
       const oauthLine = server.transport === 'http' && mode === 'oauth'
         ? (signing ? 'Waiting for the browser… ' : (authMsgs.get(server.id) ? authMsgs.get(server.id) + ' ' : (plugin.mcpAuth.signedIn(server) ? 'Signed in · ' : '')))
         : '';
-      const status = card.createEl('div'); small(status, oauthLine + statusText(server.id)); status.style.marginTop = '8px';
-      const row = card.createDiv(); row.style.display = 'flex'; row.style.gap = '8px'; row.style.marginTop = '8px'; row.style.flexWrap = 'wrap';
+      const status = card.createEl('div'); small(status, oauthLine + statusText(server.id)); aipSet(status, 'marginTop', '8px');
+      const row = card.createDiv(); aipSet(row, 'display', 'flex'); aipSet(row, 'gap', '8px'); aipSet(row, 'marginTop', '8px'); aipSet(row, 'flexWrap', 'wrap');
       if (server.transport === 'http' && mode === 'oauth') {
         if (signing) btn(row, 'Cancel', () => signing.abort());
         else if (plugin.mcpAuth.signedIn(server)) btn(row, 'Sign out', () => { plugin.mcpAuth.signOut(server); authMsgs.delete(server.id); plugin.mcp.reconnect(server.id).catch(() => {}).then(() => render()); });
@@ -18263,7 +20718,7 @@ _createMcpSection(container) {
       btn(row, 'Remove', () => { servers.splice(i, 1); forgetSecrets(server); save(); resync(); render(); });
     });
 
-    const add = wrap.createDiv(); add.style.display = 'flex'; add.style.gap = '8px'; add.style.flexWrap = 'wrap';
+    const add = wrap.createDiv(); aipSet(add, 'display', 'flex'); aipSet(add, 'gap', '8px'); aipSet(add, 'flexWrap', 'wrap');
     const newServer = (transport) => ({ id: 'mcp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: '', transport, url: '', command: '', args: '', enabled: true });
     btn(add, 'Add remote server', () => { servers.push(newServer('http')); save(); render(); });
     if (Platform.isDesktop) btn(add, 'Add local server', () => { servers.push(newServer('stdio')); save(); render(); });
@@ -18276,12 +20731,12 @@ _createMcpSection(container) {
 _createWebSearchSection(container) {
   const plugin = this.plugin;
   const wrap = container.createDiv({ cls: 'ai-settings-row' });
-  wrap.style.marginBottom = '16px';
-  wrap.style.display = plugin.settings.webSearchEnabled ? 'block' : 'none';
+  wrap.addClass('aip-s50fbb219');
+  aipSet(wrap, 'display', plugin.settings.webSearchEnabled ? 'block' : 'none');
 
-  const style = (el) => { el.style.width = '100%'; el.style.boxSizing = 'border-box'; el.style.padding = '8px'; el.style.marginTop = '4px'; el.style.borderRadius = '6px'; el.style.border = '1px solid var(--background-modifier-border)'; el.style.backgroundColor = 'var(--background-primary)'; el.style.color = 'var(--text-normal)'; return el; };
-  const note = (el, text) => { el.style.fontSize = '12px'; el.style.color = 'var(--text-muted)'; el.style.marginTop = '4px'; el.textContent = text; return el; };
-  const field = (label) => { const l = wrap.createEl('label', { text: label }); l.style.display = 'block'; l.style.marginTop = '10px'; };
+  const style = (el) => { aipSet(el, 'width', '100%'); aipSet(el, 'boxSizing', 'border-box'); aipSet(el, 'padding', '8px'); aipSet(el, 'marginTop', '4px'); aipSet(el, 'borderRadius', '6px'); el.style.border = '1px solid var(--background-modifier-border)'; aipSet(el, 'backgroundColor', 'var(--background-primary)'); aipSet(el, 'color', 'var(--text-normal)'); return el; };
+  const note = (el, text) => { aipSet(el, 'fontSize', '12px'); aipSet(el, 'color', 'var(--text-muted)'); aipSet(el, 'marginTop', '4px'); el.textContent = text; return el; };
+  const field = (label) => { const l = wrap.createEl('label', { text: label }); aipSet(l, 'display', 'block'); aipSet(l, 'marginTop', '10px'); };
   const choose = (label, options, current, onChange) => {
     field(label);
     const sel = style(wrap.createEl('select'));
@@ -18309,7 +20764,7 @@ _createWebSearchSection(container) {
         input.addEventListener('change', () => { if (input.value.trim()) { plugin.setSecret(svc.secret, input.value.trim()); input.value = ''; render(); } });
         if (saved) {
           const clear = wrap.createEl('button', { text: 'Remove key', attr: { type: 'button' } });
-          clear.style.minHeight = '36px'; clear.style.marginTop = '6px'; clear.style.cursor = 'pointer';
+          aipSet(clear, 'minHeight', '36px'); aipSet(clear, 'marginTop', '6px'); aipSet(clear, 'cursor', 'pointer');
           clear.addEventListener('click', () => { plugin.setSecret(svc.secret, ''); render(); });
         }
         if (!plugin.secretsArePersistent()) note(wrap.createEl('div'), 'This version of Obsidian has no secure storage, so the key is kept only until Obsidian closes.');
@@ -18335,13 +20790,13 @@ _createWebSearchSection(container) {
 _createHooksSection(container) {
   const plugin = this.plugin;
   const wrap = container.createDiv({ cls: 'ai-settings-row' });
-  wrap.style.marginBottom = '16px';
-  wrap.style.display = plugin.settings.hooksEnabled ? 'block' : 'none';
+  wrap.addClass('aip-s50fbb219');
+  aipSet(wrap, 'display', plugin.settings.hooksEnabled ? 'block' : 'none');
 
-  const style = (el) => { el.style.padding = '8px'; el.style.borderRadius = '6px'; el.style.border = '1px solid var(--background-modifier-border)'; el.style.backgroundColor = 'var(--background-primary)'; el.style.color = 'var(--text-normal)'; return el; };
+  const style = (el) => { aipSet(el, 'padding', '8px'); aipSet(el, 'borderRadius', '6px'); el.style.border = '1px solid var(--background-modifier-border)'; aipSet(el, 'backgroundColor', 'var(--background-primary)'); aipSet(el, 'color', 'var(--text-normal)'); return el; };
   const select = (parent, options, current, onChange) => {
     const el = style(parent.createEl('select'));
-    el.style.minHeight = '36px';
+    el.addClass('aip-sa497a967');
     options.forEach(([value, text]) => { const o = el.createEl('option', { value, text }); if (value === current) o.selected = true; });
     el.addEventListener('change', () => onChange(el.value));
     return el;
@@ -18352,26 +20807,26 @@ _createHooksSection(container) {
     wrap.empty();
     wrap.createEl('label', { text: 'Hooks' }).style.display = 'block';
     const hint = wrap.createEl('div');
-    hint.style.fontSize = '12px'; hint.style.color = 'var(--text-muted)'; hint.style.marginBottom = '6px';
+    aipSet(hint, 'fontSize', '12px'); aipSet(hint, 'color', 'var(--text-muted)'); aipSet(hint, 'marginBottom', '6px');
     hint.textContent = 'Each hook runs a command or skill from your AI folder when the event happens. They run on their own without asking each time: adding a hook here is your approval. Hooks cannot run code.';
     if (!Array.isArray(plugin.settings.hooks)) plugin.settings.hooks = [];
     const hooks = plugin.settings.hooks;
 
     hooks.forEach((hook, i) => {
       const row = wrap.createDiv();
-      row.style.display = 'flex'; row.style.flexWrap = 'wrap'; row.style.gap = '6px'; row.style.alignItems = 'center'; row.style.marginBottom = '8px';
+      aipSet(row, 'display', 'flex'); aipSet(row, 'flexWrap', 'wrap'); aipSet(row, 'gap', '6px'); aipSet(row, 'alignItems', 'center'); aipSet(row, 'marginBottom', '8px');
       select(row, Object.entries(HOOK_EVENTS), hook.event, (v) => { hook.event = v; save(); });
       select(row, [['skill', 'Skill'], ['command', 'Command']], hook.kind, (v) => { hook.kind = v; hook.name = ''; save(); render(); });
       const names = (hook.kind === 'command' ? plugin.commands.list() : plugin.skills.list()).map(x => x.name);
       if (hook.name && !names.includes(hook.name)) names.push(hook.name);
       select(row, [['', 'Choose…'], ...names.map(n => [n, n])], hook.name || '', (v) => { hook.name = v; save(); });
       const remove = row.createEl('button', { text: 'Remove', attr: { type: 'button' } });
-      remove.style.minHeight = '36px'; remove.style.padding = '0 12px'; remove.style.cursor = 'pointer';
+      aipSet(remove, 'minHeight', '36px'); aipSet(remove, 'padding', '0 12px'); aipSet(remove, 'cursor', 'pointer');
       remove.addEventListener('click', () => { hooks.splice(i, 1); save(); render(); });
     });
 
     const add = wrap.createEl('button', { text: 'Add hook', attr: { type: 'button' } });
-    add.style.minHeight = '36px'; add.style.padding = '0 14px'; add.style.cursor = 'pointer';
+    aipSet(add, 'minHeight', '36px'); aipSet(add, 'padding', '0 14px'); aipSet(add, 'cursor', 'pointer');
     add.addEventListener('click', () => {
       hooks.push({ id: 'h' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), event: 'afterResponseGenerated', kind: 'skill', name: '' });
       save();
@@ -18391,18 +20846,27 @@ _createPermissionsSection(container, which) {
   plugin.registerFeatureTools();
 
   const card = container.createDiv({ cls: 'ai-settings-section' });
-  card.style.background = 'var(--background-secondary)';
-  card.style.borderRadius = '8px';
-  card.style.padding = '20px';
-  card.style.marginBottom = '20px';
-  card.style.border = '1px solid var(--background-modifier-border)';
+  card.addClass('aip-s61b5fc4e');
   const h3 = card.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const icon = h3.createSpan();
   setIcon(icon, 'shield');
-  icon.style.marginRight = '8px';
+  icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode(which === 'file' ? 'File Permissions' : which === 'tools' ? 'Tool Permissions' : 'Permissions'));
+
+  // Permission mode: one selector, shown on the file card (or on the tools card when file operations are off).
+  if (which !== 'tools' || !(plugin.settings.fileOpsScope && plugin.settings.fileOpsScope !== 'disabled')) {
+    const modeRow = aipRow(card, 'Permission mode');
+    const modeSelect = aipSelect(modeRow, PERMISSION_MODES.map(m => ({ value: m.value, text: m.label })), plugin.settings.permissionMode || 'ask');
+    const modeHint = modeRow.createDiv({ cls: 'aip-hint' });
+    const showHint = () => {
+      const cur = PERMISSION_MODES.find(m => m.value === modeSelect.value);
+      modeHint.textContent = (modeSelect.value === 'bypass' ? '⚠ ' : '') + (cur ? cur.hint : '');
+      modeHint.toggleClass('is-danger', modeSelect.value === 'bypass');
+    };
+    showHint();
+    modeSelect.addEventListener('change', () => { plugin.setPermissionMode(modeSelect.value); showHint(); });
+  }
 
   const rows = [];
   if (which !== 'tools' && plugin.settings.fileOpsScope && plugin.settings.fileOpsScope !== 'disabled') {
@@ -18418,7 +20882,7 @@ _createPermissionsSection(container, which) {
       description: t.policyTitle ? 'Applies to every tool of this server.' : t.description, defaultPolicy: t.defaultPolicy });
   }
 
-  const hint = (el, text) => { el.style.fontSize = '12px'; el.style.color = 'var(--text-muted)'; el.textContent = text; return el; };
+  const hint = (el, text) => { aipSet(el, 'fontSize', '12px'); aipSet(el, 'color', 'var(--text-muted)'); el.textContent = text; return el; };
   if (!rows.length) {
     hint(card.createEl('p'), which === 'file'
       ? 'Turn on AI File Operations above to choose what the AI may do with your files.'
@@ -18431,12 +20895,12 @@ _createPermissionsSection(container, which) {
 
   rows.forEach(r => {
     const row = card.createDiv({ cls: 'ai-settings-row' });
-    row.style.marginBottom = '14px';
+    row.addClass('aip-s95d2a56f');
     row.createEl('label', { text: r.title }).style.display = 'block';
     hint(row.createEl('div'), r.description);
     const select = row.createEl('select');
-    select.style.width = '100%'; select.style.padding = '8px'; select.style.marginTop = '4px'; select.style.borderRadius = '6px';
-    select.style.border = '1px solid var(--background-modifier-border)'; select.style.backgroundColor = 'var(--background-primary)'; select.style.color = 'var(--text-normal)';
+    aipSet(select, 'width', '100%'); aipSet(select, 'padding', '8px'); aipSet(select, 'marginTop', '4px'); aipSet(select, 'borderRadius', '6px');
+    select.style.border = '1px solid var(--background-modifier-border)'; aipSet(select, 'backgroundColor', 'var(--background-primary)'); aipSet(select, 'color', 'var(--text-normal)');
     const current = (plugin.settings.toolPermissions && plugin.settings.toolPermissions[r.name]) || r.defaultPolicy;
     [['ask', 'Ask'], ['allow', 'Allow'], ['deny', 'Deny']].forEach(([value, text]) => {
       const el = select.createEl('option', { value, text });
@@ -18456,8 +20920,8 @@ _createPermissionsSection(container, which) {
   hint(folderRow.createEl('div'), 'One folder per line. Anything set to Ask runs without asking when it only touches files in these folders.');
   const area = folderRow.createEl('textarea');
   area.rows = 3;
-  area.style.width = '100%'; area.style.padding = '8px'; area.style.marginTop = '4px'; area.style.boxSizing = 'border-box';
-  area.style.border = '1px solid var(--background-modifier-border)'; area.style.backgroundColor = 'var(--background-primary)'; area.style.color = 'var(--text-normal)';
+  aipSet(area, 'width', '100%'); aipSet(area, 'padding', '8px'); aipSet(area, 'marginTop', '4px'); aipSet(area, 'boxSizing', 'border-box');
+  area.style.border = '1px solid var(--background-modifier-border)'; aipSet(area, 'backgroundColor', 'var(--background-primary)'); aipSet(area, 'color', 'var(--text-normal)');
   area.value = (plugin.settings.permissionAllowFolders || []).join('\n');
   area.addEventListener('change', () => {
     plugin.settings.permissionAllowFolders = area.value.split('\n').map(l => normalizeVaultPath(l.trim())).filter(Boolean);
@@ -18475,18 +20939,12 @@ _createEditingMessageField(container) {
 /** A labelled drop-down bound to a setting. `parse` turns the chosen text into the stored value. */
 _createSelectField(container, label, key, options, fallback, visible = true, parse = null) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom = '16px';
-  row.style.display = visible ? 'block' : 'none';
+  row.addClass('aip-s50fbb219');
+  aipSet(row, 'display', visible ? 'block' : 'none');
   row.createEl('label', { text: label }).style.display = 'block';
 
   const select = row.createEl('select');
-  select.style.width = '100%';
-  select.style.padding = '8px';
-  select.style.marginTop = '6px';
-  select.style.borderRadius = '6px';
-  select.style.border = '1px solid var(--background-modifier-border)';
-  select.style.backgroundColor = 'var(--background-primary)';
-  select.style.color = 'var(--text-normal)';
+  select.addClass('aip-s9b21dbea');
   const current = String(this.plugin.settings[key] === undefined || this.plugin.settings[key] === null || this.plugin.settings[key] === '' ? fallback : this.plugin.settings[key]);
   options.forEach(opt => {
     const el = select.createEl('option', { value: opt.value, text: opt.text });
@@ -18501,40 +20959,26 @@ _createSelectField(container, label, key, options, fallback, visible = true, par
 
 _createAIFolderField(container) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom = '16px';
+  row.addClass('aip-s50fbb219');
 
   const labelRow = row.createDiv();
-  labelRow.style.display        = 'flex';
-  labelRow.style.justifyContent = 'space-between';
-  labelRow.style.alignItems     = 'center';
-  labelRow.style.gap            = '10px';
-  labelRow.style.marginBottom   = '6px';
+  labelRow.addClass('aip-sba1d00e0');
   labelRow.createEl('label', { text: 'AI Folder:' }).style.fontWeight = '600';
 
   const pickBtn = labelRow.createEl('button', { text: 'Choose folder…' });
-  pickBtn.style.minHeight    = '36px';
-  pickBtn.style.padding      = '4px 14px';
-  pickBtn.style.cursor       = 'pointer';
-  pickBtn.style.borderRadius = '4px';
-  pickBtn.style.border       = '1px solid var(--background-modifier-border)';
-  pickBtn.style.background   = 'var(--background-secondary)';
-  pickBtn.style.color        = 'var(--text-normal)';
+  pickBtn.addClass('aip-s24f21023');
 
   const current = row.createDiv();
-  current.style.fontSize     = '13px';
-  current.style.marginBottom = '4px';
-  current.style.wordBreak    = 'break-word';
+  current.addClass('aip-sca363e43');
   const showCurrent = () => {
     const path = this.plugin.settings.aiFolder;
     current.textContent = path || 'Not set';
-    current.style.color = path ? 'var(--text-normal)' : 'var(--text-muted)';
+    aipSet(current, 'color', path ? 'var(--text-normal)' : 'var(--text-muted)');
   };
   showCurrent();
 
   const hint = row.createEl('p');
-  hint.style.fontSize   = '12px';
-  hint.style.color      = 'var(--text-muted)';
-  hint.style.margin     = '0';
+  hint.addClass('aip-sff3b3c9e');
   hint.textContent =
     'Everything the AI owns lives here: soul.md, memory.md, user.md, Skills, Commands and Agents. ' +
     'Choosing a folder creates what is missing and never changes what exists. Without one, those features stay off.';
@@ -18552,30 +20996,18 @@ _createAIFolderField(container) {
 
 _createExportTemplateField(container) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom = '16px';
+  row.addClass('aip-s50fbb219');
 
   const labelRow = row.createDiv();
-  labelRow.style.display        = 'flex';
-  labelRow.style.justifyContent = 'space-between';
-  labelRow.style.alignItems     = 'baseline';
-  labelRow.style.marginBottom   = '6px';
+  labelRow.addClass('aip-sd879d6f0');
 
   labelRow.createEl('label', { text: 'Markdown Export Template:' }).style.fontWeight = '600';
 
   const resetBtn = labelRow.createEl('button', { text: 'Reset to default' });
-  resetBtn.style.fontSize       = '12px';
-  resetBtn.style.padding        = '2px 8px';
-  resetBtn.style.cursor         = 'pointer';
-  resetBtn.style.borderRadius   = '4px';
-  resetBtn.style.border         = '1px solid var(--background-modifier-border)';
-  resetBtn.style.background     = 'var(--background-secondary)';
-  resetBtn.style.color          = 'var(--text-muted)';
+  resetBtn.addClass('aip-s7e5da2f5');
 
   const hint = row.createEl('p');
-  hint.style.fontSize   = '12px';
-  hint.style.color      = 'var(--text-muted)';
-  hint.style.marginTop  = '0';
-  hint.style.marginBottom = '6px';
+  hint.addClass('aip-s7a51ceb');
   hint.innerHTML =
     'Supported tags (case-insensitive): ' +
     '<code>{{title}}</code>, <code>{{system_prompt}}</code>, <code>{{messages}}</code>, ' +
@@ -18587,16 +21019,7 @@ _createExportTemplateField(container) {
   textarea.value       = this.plugin.settings.markdownExportTemplate || '';
   textarea.placeholder = MarkdownTemplateEngine.DEFAULT_TEMPLATE;
   textarea.rows        = 14;
-  textarea.style.width          = '100%';
-  textarea.style.padding        = '10px 14px';
-  textarea.style.borderRadius   = '8px';
-  textarea.style.border         = '1px solid var(--background-modifier-border)';
-  textarea.style.backgroundColor = 'var(--background-primary)';
-  textarea.style.color          = 'var(--text-normal)';
-  textarea.style.fontSize       = '13px';
-  textarea.style.fontFamily     = 'var(--font-monospace)';
-  textarea.style.resize         = 'vertical';
-  textarea.style.boxSizing      = 'border-box';
+  textarea.addClass('aip-s3d9e962d');
 
   textarea.addEventListener('change', (e) => {
     this.plugin.settings.markdownExportTemplate = e.target.value;
@@ -18613,26 +21036,18 @@ showShortcutsSettings(container) {
   container.empty();
   
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.style.background    = 'var(--background-secondary)';
-  section.style.borderRadius  = '8px';
-  section.style.padding       = '20px';
-  section.style.marginBottom  = '20px';
-  section.style.border        = '1px solid var(--background-modifier-border)';
+  section.addClass('aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.style.display    = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'command');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('Keyboard Shortcuts'));
 
   // Sub-heading that explains the toggle column
   const subHint = section.createDiv();
-  subHint.style.fontSize    = '12px';
-  subHint.style.color       = 'var(--text-muted)';
-  subHint.style.marginBottom = '16px';
-  subHint.style.marginTop   = '-4px';
+  subHint.addClass('aip-s56890b27');
   subHint.textContent       = 'Use the toggle on the right to show or hide each item in the ⌘ command menu.';
 
   this.createShortcutField(section, 'New Conversation:',    'newConversation',    this.plugin.settings.shortcuts.newConversation);
@@ -18644,14 +21059,11 @@ showShortcutsSettings(container) {
   this.createShortcutField(section, 'Edit Selection:',      'editSelection',      this.plugin.settings.shortcuts.editSelection || 'Ctrl+Shift+E');
   
   const info = section.createDiv({ cls: 'ai-shortcuts-info' });
-  info.style.background   = 'var(--background-primary)';
-  info.style.borderRadius = '8px';
-  info.style.padding      = '12px';
-  info.style.marginTop    = '16px';
-  info.style.border       = '1px solid var(--background-modifier-border)';
-  info.style.fontSize     = '12px';
-  info.style.color        = 'var(--text-muted)';
-  info.innerHTML = '<p><strong>Note:</strong> Use Ctrl for Windows/Linux, Cmd for Mac. Examples: Ctrl+Shift+N, Cmd+Shift+N</p>';
+  info.addClass('aip-sd9316806');
+  info.createEl('p', { text: 'Shortcuts are set in Obsidian, so they work everywhere and never clash with other plugins. This list shows what is set right now.' });
+  const hkBtn = info.createEl('button', { text: 'Open Obsidian Hotkeys settings' });
+  hkBtn.addClass('aip-sa497a967');
+  hkBtn.addEventListener('click', () => this.plugin.openHotkeySettings());
 },
 
 showFileAccessSettings(container) {
@@ -18659,38 +21071,25 @@ showFileAccessSettings(container) {
 
   // ---- Scope section ----
   const scopeSection = container.createDiv({ cls: 'ai-settings-section' });
-  scopeSection.style.background = 'var(--background-secondary)';
-  scopeSection.style.borderRadius = '8px';
-  scopeSection.style.padding = '20px';
-  scopeSection.style.marginBottom = '20px';
-  scopeSection.style.border = '1px solid var(--background-modifier-border)';
+  scopeSection.addClass('aip-s61b5fc4e');
 
   const scopeH3 = scopeSection.createEl('h3');
-  scopeH3.style.display = 'flex';
-  scopeH3.style.alignItems = 'center';
+  scopeH3.addClass('aip-s61841f17');
   const scopeIcon = scopeH3.createSpan();
   setIcon(scopeIcon, 'folder-cog');
-  scopeIcon.style.marginRight = '8px';
+  scopeIcon.addClass('aip-s913ec51f');
   scopeH3.appendChild(document.createTextNode('AI File Operations'));
 
   const scopeHint = scopeSection.createEl('p');
-  scopeHint.style.fontSize = '13px';
-  scopeHint.style.color = 'var(--text-muted)';
-  scopeHint.style.marginTop = '0';
+  scopeHint.addClass('aip-s3ee33b37');
   scopeHint.textContent = 'Lets the AI create, edit, copy, move, or rename files in your vault when you explicitly ask it to — for example "save that script as tts.js" or "move my draft into the Projects folder".';
 
   const scopeRow = scopeSection.createDiv({ cls: 'ai-settings-row' });
-  scopeRow.style.marginBottom = '16px';
+  scopeRow.addClass('aip-s50fbb219');
   scopeRow.createEl('label', { text: 'Access level:' }).style.display = 'block';
 
   const scopeSelect = scopeRow.createEl('select');
-  scopeSelect.style.width = '100%';
-  scopeSelect.style.padding = '8px';
-  scopeSelect.style.marginTop = '6px';
-  scopeSelect.style.borderRadius = '6px';
-  scopeSelect.style.border = '1px solid var(--background-modifier-border)';
-  scopeSelect.style.backgroundColor = 'var(--background-primary)';
-  scopeSelect.style.color = 'var(--text-normal)';
+  scopeSelect.addClass('aip-s9b21dbea');
 
   [
     { value: 'disabled', text: 'Disabled — the AI cannot touch any files' },
@@ -18704,87 +21103,107 @@ showFileAccessSettings(container) {
   // Allowed paths (restricted mode) — one vault-relative path per line.
   // Anything inside any of these paths is allowed; everything else is rejected.
   const allowedRow = scopeSection.createDiv({ cls: 'ai-settings-row' });
-  allowedRow.style.marginBottom = '4px';
-  allowedRow.style.display = (this.plugin.settings.fileOpsScope === 'restricted') ? 'block' : 'none';
+  allowedRow.addClass('aip-s9370faba');
+  aipSet(allowedRow, 'display', (this.plugin.settings.fileOpsScope === 'restricted') ? 'block' : 'none');
   allowedRow.createEl('label', { text: 'Allowed paths (one per line):' }).style.display = 'block';
 
   const allowedTextarea = allowedRow.createEl('textarea', {
     text: (this.plugin.settings.fileOpsPaths || []).join('\n'),
     attr: { rows: 4, placeholder: 'AI Files\nProjects/Scripts' }
   });
-  allowedTextarea.style.width = '100%';
-  allowedTextarea.style.padding = '10px 14px';
-  allowedTextarea.style.marginTop = '6px';
-  allowedTextarea.style.borderRadius = '8px';
-  allowedTextarea.style.border = '1px solid var(--background-modifier-border)';
-  allowedTextarea.style.backgroundColor = 'var(--background-primary)';
-  allowedTextarea.style.color = 'var(--text-normal)';
-  allowedTextarea.style.fontSize = '14px';
-  allowedTextarea.style.fontFamily = 'monospace';
-  allowedTextarea.style.boxSizing = 'border-box';
+  allowedTextarea.addClass('aip-s9cf3fa90');
   allowedTextarea.addEventListener('change', (e) => {
     this.plugin.settings.fileOpsPaths = e.target.value.split('\n').map(s => s.trim()).filter(Boolean);
     this.plugin.saveSettings(); // backend-only: no UI re-render needed
   });
 
   const allowedHint = allowedRow.createEl('p');
-  allowedHint.style.fontSize = '12px';
-  allowedHint.style.color = 'var(--text-muted)';
-  allowedHint.style.marginBottom = '0';
+  allowedHint.addClass('aip-sb181904c');
   allowedHint.textContent = 'The AI can create, edit, copy, move, or search anything inside these folders (and their subfolders). Everything else in the vault is off-limits.';
 
   // Excluded paths (full-access mode) — one vault-relative path per line.
   // Everything is allowed except anything inside these paths.
   const excludedRow = scopeSection.createDiv({ cls: 'ai-settings-row' });
-  excludedRow.style.marginBottom = '4px';
-  excludedRow.style.marginTop = '12px';
-  excludedRow.style.display = (this.plugin.settings.fileOpsScope === 'full') ? 'block' : 'none';
+  excludedRow.addClass('aip-sf07ac614');
+  aipSet(excludedRow, 'display', (this.plugin.settings.fileOpsScope === 'full') ? 'block' : 'none');
   excludedRow.createEl('label', { text: 'Excluded paths (optional, one per line):' }).style.display = 'block';
 
   const excludedTextarea = excludedRow.createEl('textarea', {
     text: (this.plugin.settings.fileOpsExcludedPaths || []).join('\n'),
     attr: { rows: 3, placeholder: 'Private\nFinances/Taxes' }
   });
-  excludedTextarea.style.width = '100%';
-  excludedTextarea.style.padding = '10px 14px';
-  excludedTextarea.style.marginTop = '6px';
-  excludedTextarea.style.borderRadius = '8px';
-  excludedTextarea.style.border = '1px solid var(--background-modifier-border)';
-  excludedTextarea.style.backgroundColor = 'var(--background-primary)';
-  excludedTextarea.style.color = 'var(--text-normal)';
-  excludedTextarea.style.fontSize = '14px';
-  excludedTextarea.style.fontFamily = 'monospace';
-  excludedTextarea.style.boxSizing = 'border-box';
+  excludedTextarea.addClass('aip-s9cf3fa90');
   excludedTextarea.addEventListener('change', (e) => {
     this.plugin.settings.fileOpsExcludedPaths = e.target.value.split('\n').map(s => s.trim()).filter(Boolean);
     this.plugin.saveSettings(); // backend-only: no UI re-render needed
   });
 
   const excludedHint = excludedRow.createEl('p');
-  excludedHint.style.fontSize = '12px';
-  excludedHint.style.color = 'var(--text-muted)';
-  excludedHint.style.marginBottom = '0';
+  excludedHint.addClass('aip-sb181904c');
   excludedHint.textContent = 'Leave blank to give the AI access to your entire vault. Anything listed here (and its subfolders) will be invisible to it — it won\'t see these files in listings, searches, or reads.';
 
   scopeSelect.addEventListener('change', (e) => {
     this.plugin.settings.fileOpsScope = e.target.value;
-    allowedRow.style.display = (e.target.value === 'restricted') ? 'block' : 'none';
-    excludedRow.style.display = (e.target.value === 'full') ? 'block' : 'none';
+    this.plugin.registerFeatureTools();
+    aipSet(allowedRow, 'display', (e.target.value === 'restricted') ? 'block' : 'none');
+    aipSet(excludedRow, 'display', (e.target.value === 'full') ? 'block' : 'none');
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+
+  // ── How the AI edits files, where changes are reviewed, undo, auto-accept, preview, tool rounds ──
+  const modeRow = aipRow(scopeSection, 'How the AI edits files:');
+  aipSelect(modeRow, [
+    { value: 'text', text: 'Text markers — works with every model' },
+    { value: 'auto', text: 'Auto — built-in file tools when the model supports tools, text markers otherwise' },
+    { value: 'tools', text: 'Tools only — built-in file tools, the AI is told not to use text markers' }
+  ], this.plugin.settings.toolsMode || 'text', (v) => {
+    this.plugin.settings.toolsMode = v;
+    this.plugin.registerFeatureTools();
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+  modeRow.createEl('p', { text: 'Built-in tools give the AI exact feedback when an edit does not match, so it can correct itself. Every change is still shown for review first.', cls: 'aip-hint' });
+
+  const surfaceRow = aipRow(scopeSection, 'Where AI file changes are reviewed:');
+  aipSelect(surfaceRow, [
+    { value: 'window', text: 'Popup window' },
+    { value: 'tab', text: 'Workspace tab — Obsidian stays usable while you decide (keys: j/k move, a accept, r reject)' }
+  ], this.plugin.settings.reviewSurface || 'window', (v) => {
+    this.plugin.settings.reviewSurface = v;
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+
+  const undoRow = aipRow(scopeSection, 'Undo history (AI file changes kept for “Undo last AI file change”, 1–100):');
+  aipNumber(undoRow, { min: 1, max: 100, value: this.plugin.settings.keepUndoEntries || 20, fallback: 20 }, (n) => {
+    this.plugin.settings.keepUndoEntries = n;
+    if (this.plugin._fileOps) this.plugin._fileOps.maxUndoEntries = n;
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+
+  const autoRow = aipRow(scopeSection, 'Auto-accept folders (one per line). Edits to files inside these folders are applied without the review window; Undo still works:');
+  const autoTextarea = autoRow.createEl('textarea', { text: (this.plugin.settings.autoAcceptFolders || []).join('\n'), cls: 'aip-textarea aip-mono' });
+  autoTextarea.rows = 3;
+  autoTextarea.placeholder = 'Scratch\nDaily Notes';
+  autoTextarea.addEventListener('change', (e) => {
+    this.plugin.settings.autoAcceptFolders = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+
+  this.createToggleButton(scopeSection, 'Preview new files: show a new file for review before it is created:', 'previewNewFiles', this.plugin.settings.previewNewFiles, false);
+
+  const iterRow = aipRow(scopeSection, 'Most tool rounds per reply (2–20). Higher lets the AI fix more failed edits on its own, and costs more:');
+  aipNumber(iterRow, { min: 2, max: 20, value: this.plugin.settings.maxToolIterations || 8, fallback: 8 }, (n) => {
+    this.plugin.settings.maxToolIterations = n;
     this.plugin.saveSettings(); // backend-only: no UI re-render needed
   });
 
   // ── Guidelines injection mode toggle ──────────────────────────────────
   // Mirrors the shortcutsVisible pill pattern: track + thumb + text label.
   const guidesModeRow = scopeSection.createDiv({ cls: 'ai-settings-row' });
-  guidesModeRow.style.marginTop = '20px';
-  guidesModeRow.style.paddingTop = '16px';
-  guidesModeRow.style.borderTop = '1px solid var(--background-modifier-border)';
+  guidesModeRow.addClass('aip-sc9bd113b');
 
   // Top line: label + pill toggle
   const guidesTopLine = guidesModeRow.createDiv();
-  guidesTopLine.style.display        = 'flex';
-  guidesTopLine.style.justifyContent = 'space-between';
-  guidesTopLine.style.alignItems     = 'center';
+  guidesTopLine.addClass('aip-sb1af387d');
 
   guidesTopLine.createEl('label', { text: 'Guidelines injection' }).style.fontWeight = '600';
 
@@ -18792,43 +21211,27 @@ showFileAccessSettings(container) {
   const _guidesModeIsAlways = (this.plugin.settings.fileOpsGuidelinesMode || 'on-demand') === 'always';
 
   const guidesPill = guidesTopLine.createDiv({ cls: 'ai-shortcut-vis-pill' });
-  guidesPill.style.display    = 'flex';
-  guidesPill.style.alignItems = 'center';
-  guidesPill.style.gap        = '6px';
-  guidesPill.style.cursor     = 'pointer';
-  guidesPill.style.userSelect = 'none';
+  guidesPill.addClass('aip-sf83b711b');
   guidesPill.title            = 'Choose when file-operation guidelines are sent to the AI';
 
   const guidesLabel = guidesPill.createSpan();
-  guidesLabel.style.fontSize = '12px';
+  guidesLabel.addClass('aip-s51989dc4');
 
   const guidesTrack = guidesPill.createDiv({ cls: 'ai-toggle-track' });
-  guidesTrack.style.width        = '34px';
-  guidesTrack.style.height       = '18px';
-  guidesTrack.style.borderRadius = '9px';
-  guidesTrack.style.position     = 'relative';
-  guidesTrack.style.transition   = 'background 0.2s';
-  guidesTrack.style.flexShrink   = '0';
+  guidesTrack.addClass('aip-sdfda42c8');
 
   const guidesThumb = guidesTrack.createDiv({ cls: 'ai-toggle-thumb' });
-  guidesThumb.style.position     = 'absolute';
-  guidesThumb.style.top          = '2px';
-  guidesThumb.style.width        = '14px';
-  guidesThumb.style.height       = '14px';
-  guidesThumb.style.borderRadius = '50%';
-  guidesThumb.style.background   = '#fff';
-  guidesThumb.style.transition   = 'left 0.2s';
-  guidesThumb.style.boxShadow    = '0 1px 3px rgba(0,0,0,0.3)';
+  guidesThumb.addClass('aip-s4391f36');
 
   const applyGuidesModeState = (isAlways) => {
-    guidesTrack.style.background = isAlways
+    aipSet(guidesTrack, 'background', isAlways
       ? 'var(--interactive-accent)'
-      : 'var(--background-modifier-border)';
-    guidesThumb.style.left      = isAlways ? '18px' : '2px';
+      : 'var(--background-modifier-border)');
+    aipSet(guidesThumb, 'left', isAlways ? '18px' : '2px');
     guidesLabel.textContent     = isAlways ? 'Always' : 'On demand';
-    guidesLabel.style.color     = isAlways
+    aipSet(guidesLabel, 'color', isAlways
       ? 'var(--interactive-accent)'
-      : 'var(--text-muted)';
+      : 'var(--text-muted)');
   };
 
   applyGuidesModeState(_guidesModeIsAlways);
@@ -18842,10 +21245,7 @@ showFileAccessSettings(container) {
 
   // Description shown below the toggle
   const guidesHint = guidesModeRow.createEl('p');
-  guidesHint.style.fontSize    = '12px';
-  guidesHint.style.color       = 'var(--text-muted)';
-  guidesHint.style.marginTop   = '8px';
-  guidesHint.style.marginBottom = '0';
+  guidesHint.addClass('aip-s8fb07241');
   guidesHint.textContent = [
     'Always — file-operation guidelines (scope rules, syntax, file handling principles) are prepended to',
     'every message. Zero extra latency; higher token cost per turn.',
@@ -18858,40 +21258,24 @@ showFileAccessSettings(container) {
 
   // ---- File handling principles section ----
   const principlesSection = container.createDiv({ cls: 'ai-settings-section' });
-  principlesSection.style.background = 'var(--background-secondary)';
-  principlesSection.style.borderRadius = '8px';
-  principlesSection.style.padding = '20px';
-  principlesSection.style.marginBottom = '20px';
-  principlesSection.style.border = '1px solid var(--background-modifier-border)';
+  principlesSection.addClass('aip-s61b5fc4e');
 
   const principlesH3 = principlesSection.createEl('h3');
-  principlesH3.style.display = 'flex';
-  principlesH3.style.alignItems = 'center';
+  principlesH3.addClass('aip-s61841f17');
   const principlesIcon = principlesH3.createSpan();
   setIcon(principlesIcon, 'file-cog');
-  principlesIcon.style.marginRight = '8px';
+  principlesIcon.addClass('aip-s913ec51f');
   principlesH3.appendChild(document.createTextNode('File handling principles'));
 
   const principlesHint = principlesSection.createEl('p');
-  principlesHint.style.fontSize = '13px';
-  principlesHint.style.color = 'var(--text-muted)';
-  principlesHint.style.marginTop = '0';
+  principlesHint.addClass('aip-s3ee33b37');
   principlesHint.textContent = 'Read by the AI before any file operation. Use it to describe how you want files created, named, organized, and handled.';
 
   const principlesTextarea = principlesSection.createEl('textarea', {
     text: this.plugin.settings.fileHandlingPrinciples?.trim() ? this.plugin.settings.fileHandlingPrinciples : DEFAULT_FILE_HANDLING_PRINCIPLES,
     rows: 10
   });
-  principlesTextarea.style.width = '100%';
-  principlesTextarea.style.padding = '10px 14px';
-  principlesTextarea.style.marginTop = '6px';
-  principlesTextarea.style.borderRadius = '8px';
-  principlesTextarea.style.border = '1px solid var(--background-modifier-border)';
-  principlesTextarea.style.backgroundColor = 'var(--background-primary)';
-  principlesTextarea.style.color = 'var(--text-normal)';
-  principlesTextarea.style.fontSize = '13px';
-  principlesTextarea.style.fontFamily = 'monospace';
-  principlesTextarea.style.boxSizing = 'border-box';
+  principlesTextarea.addClass('aip-sddf5577f');
   principlesTextarea.addEventListener('change', (e) => {
     this.plugin.settings.fileHandlingPrinciples = e.target.value;
     this.plugin.saveSettings();
@@ -18905,18 +21289,13 @@ showNamingSettings(container) {
   container.empty();
   
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.style.background = 'var(--background-secondary)';
-  section.style.borderRadius = '8px';
-  section.style.padding = '20px';
-  section.style.marginBottom = '20px';
-  section.style.border = '1px solid var(--background-modifier-border)';
+  section.addClass('aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.style.display = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'type');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('Auto-Naming Settings'));
   
   // Auto-naming toggle
@@ -18924,26 +21303,16 @@ showNamingSettings(container) {
   
   // Model and Provider Inline Settings
   const modelSection = section.createDiv({ cls: 'ai-settings-subsection' });
-  modelSection.style.marginTop = '20px';
-  modelSection.style.padding = '16px';
-  modelSection.style.background = 'var(--background-primary)';
-  modelSection.style.borderRadius = '8px';
-  modelSection.style.border = '1px solid var(--background-modifier-border)';
+  modelSection.addClass('aip-s4fdaef59');
 
   // Provider Selection
   const providerWrap = modelSection.createDiv();
-  providerWrap.style.marginBottom = '15px';
+  providerWrap.addClass('aip-sab00d7b6');
   const providerLabel = providerWrap.createEl('div', { text: 'Naming Provider', cls: 'ai-settings-label' });
-  providerLabel.style.fontWeight = '600';
-  providerLabel.style.marginBottom = '6px';
+  providerLabel.addClass('aip-s6fdd54ad');
 
   const providerSelect = providerWrap.createEl('select');
-  providerSelect.style.width = '100%';
-  providerSelect.style.padding = '8px';
-  providerSelect.style.borderRadius = '6px';
-  providerSelect.style.border = '1px solid var(--background-modifier-border)';
-  providerSelect.style.backgroundColor = 'var(--background-secondary)';
-  providerSelect.style.color = 'var(--text-normal)';
+  providerSelect.addClass('aip-s6c23d4a1');
 
   const providers = [
     { value: 'default', text: 'Default (Use Active Provider)' },
@@ -18967,28 +21336,20 @@ showNamingSettings(container) {
   // Model Input Field — hidden when provider is 'default' (active provider owns the model)
   const modelWrap = modelSection.createDiv();
   const modelLabel = modelWrap.createEl('div', { text: 'Naming Model Name', cls: 'ai-settings-label' });
-  modelLabel.style.fontWeight = '600';
-  modelLabel.style.marginBottom = '6px';
+  modelLabel.addClass('aip-s6fdd54ad');
 
   const modelInput = modelWrap.createEl('input', { type: 'text' });
-  modelInput.style.width = '100%';
-  modelInput.style.padding = '8px 12px';
-  modelInput.style.borderRadius = '6px';
-  modelInput.style.border = '1px solid var(--background-modifier-border)';
-  modelInput.style.backgroundColor = 'var(--background-secondary)';
-  modelInput.style.color = 'var(--text-normal)';
+  modelInput.addClass('aip-s59d2421c');
 
   const modelHint = modelWrap.createEl('div', { text: "Leave empty to use the provider's configured model." });
-  modelHint.style.fontSize = '11px';
-  modelHint.style.color = 'var(--text-muted)';
-  modelHint.style.marginTop = '5px';
+  modelHint.addClass('aip-sc109ecfc');
 
   // Dynamic Placeholder + value updates — keyed per provider
   const PROVIDER_DEFAULTS = {
     local:     this.plugin.settings.localModel || 'llama2',
     openai:    this.plugin.settings.openaiModel || 'gpt-3.5-turbo',
     gemini:    this.plugin.settings.geminiModel || 'gemini-1.5-flash',
-    anthropic: this.plugin.settings.anthropicModel || 'claude-3-haiku-20240307',
+    anthropic: this.plugin.settings.anthropicModel || 'claude-haiku-5-5',
     custom:    '(your custom model name)',
   };
 
@@ -18996,7 +21357,7 @@ showNamingSettings(container) {
     const selectedProvider = providerSelect.value;
     const isDefault = selectedProvider === 'default';
     // Hide the entire model row when 'default' is chosen — no override makes sense there
-    modelWrap.style.display = isDefault ? 'none' : '';
+    aipSet(modelWrap, 'display', isDefault ? 'none' : '');
     if (!isDefault) {
       modelInput.value = (this.plugin.settings.namingModels || {})[selectedProvider] || '';
       modelInput.placeholder = PROVIDER_DEFAULTS[selectedProvider] || '(provider default)';
@@ -19016,38 +21377,22 @@ showNamingSettings(container) {
 
   // Naming Prompt Template (Inline Textarea)
   const promptSection = section.createDiv({ cls: 'ai-settings-subsection' });
-  promptSection.style.marginTop = '20px';
-  promptSection.style.padding = '16px';
-  promptSection.style.background = 'var(--background-primary)';
-  promptSection.style.borderRadius = '8px';
-  promptSection.style.border = '1px solid var(--background-modifier-border)';
+  promptSection.addClass('aip-s4fdaef59');
 
   const promptLabelWrap = promptSection.createDiv();
   const promptLabelEl = promptLabelWrap.createEl('div', {
     text: 'Naming Prompt Template',
     cls: 'ai-settings-label'
   });
-  promptLabelEl.style.fontWeight = '600';
-  promptLabelEl.style.marginBottom = '4px';
+  promptLabelEl.addClass('aip-seb77a873');
   
   const promptDescEl = promptLabelWrap.createEl('div', {
     text: 'Customise the instructions used for auto-naming. The user message is inserted automatically — optionally use {{message}} to control exactly where it appears.'
   });
-  promptDescEl.style.fontSize = '12px';
-  promptDescEl.style.color = 'var(--text-muted)';
-  promptDescEl.style.marginBottom = '12px';
+  promptDescEl.addClass('aip-s6a83cb6b');
 
   const promptTextarea = promptSection.createEl('textarea');
-  promptTextarea.style.width = '100%';
-  promptTextarea.style.height = '120px';
-  promptTextarea.style.padding = '10px';
-  promptTextarea.style.borderRadius = '6px';
-  promptTextarea.style.border = '1px solid var(--background-modifier-border)';
-  promptTextarea.style.backgroundColor = 'var(--background-secondary)';
-  promptTextarea.style.color = 'var(--text-normal)';
-  promptTextarea.style.fontFamily = 'var(--font-monospace)';
-  promptTextarea.style.fontSize = '13px';
-  promptTextarea.style.resize = 'vertical';
+  promptTextarea.addClass('aip-sbd183472');
   
   const defaultPrompt = 'Based on this first message, generate a very short, concise title (maximum 5-6 words) for a conversation. The title should capture the main topic or intent. Return ONLY the title, no quotes, no explanations, no extra text.\n\nFirst message: "{{message}}"\n\nConversation title:';
   promptTextarea.value = this.plugin.settings.namingPromptTemplate || defaultPrompt;
@@ -19073,61 +21418,34 @@ showNamingSettings(container) {
   
   // Preview section
   const previewSection = section.createDiv({ cls: 'ai-settings-subsection' });
-  previewSection.style.marginTop = '20px';
-  previewSection.style.padding = '16px';
-  previewSection.style.background = 'var(--background-primary)';
-  previewSection.style.borderRadius = '8px';
-  previewSection.style.border = '1px solid var(--background-modifier-border)';
+  previewSection.addClass('aip-s4fdaef59');
   
   const previewLabel = previewSection.createEl('div', { 
     text: 'Preview:',
     cls: 'ai-settings-label'
   });
-  previewLabel.style.fontWeight = '600';
-  previewLabel.style.marginBottom = '8px';
+  previewLabel.addClass('aip-se808d797');
   
   const previewInput = previewSection.createEl('input', {
     type: 'text',
     placeholder: 'Enter a sample message to test naming...',
     cls: 'ai-naming-preview-input'
   });
-  previewInput.style.width = '100%';
-  previewInput.style.padding = '10px 14px';
-  previewInput.style.borderRadius = '8px';
-  previewInput.style.border = '1px solid var(--background-modifier-border)';
-  previewInput.style.backgroundColor = 'var(--background-secondary)';
-  previewInput.style.color = 'var(--text-normal)';
-  previewInput.style.fontSize = '14px';
-  previewInput.style.marginBottom = '10px';
+  previewInput.addClass('aip-s80362396');
   
   const previewBtn = previewSection.createEl('button', { cls: 'ai-preview-btn' });
   const previewIcon = previewBtn.createSpan();
   setIcon(previewIcon, 'play');
-  previewIcon.style.marginRight = '6px';
-  previewIcon.style.display = 'inline-flex';
-  previewIcon.style.verticalAlign = 'middle';
+  previewIcon.addClass('aip-s417908ef');
   const previewText = previewBtn.createSpan();
   previewText.textContent = 'Test Naming';
-  previewText.style.verticalAlign = 'middle';
+  previewText.addClass('aip-s5f8df685');
   
-  previewBtn.style.padding = '8px 16px';
-  previewBtn.style.borderRadius = '6px';
-  previewBtn.style.border = '1px solid var(--background-modifier-border)';
-  previewBtn.style.background = 'var(--interactive-accent)';
-  previewBtn.style.color = 'var(--text-on-accent)';
-  previewBtn.style.cursor = 'pointer';
-  previewBtn.style.fontSize = '13px';
-  previewBtn.style.marginRight = '10px';
+  previewBtn.addClass('aip-s98e095ab');
   
   const previewResult = previewSection.createDiv({ cls: 'ai-preview-result' });
-  previewResult.style.marginTop = '12px';
-  previewResult.style.padding = '12px';
-  previewResult.style.borderRadius = '6px';
-  previewResult.style.background = 'var(--background-secondary)';
-  previewResult.style.border = '1px solid var(--background-modifier-border)';
-  previewResult.style.fontSize = '14px';
-  previewResult.style.minHeight = '40px';
-  previewResult.style.display = 'none';
+  previewResult.addClass('aip-sf3d5488a');
+  aipSet(previewResult, 'display', 'none');
   
   previewBtn.addEventListener('click', async () => {
     const testMessage = previewInput.value.trim();
@@ -19137,8 +21455,8 @@ showNamingSettings(container) {
     }
     
     previewBtn.disabled = true;
-    previewBtn.style.opacity = '0.5';
-    previewResult.style.display = 'block';
+    aipSet(previewBtn, 'opacity', '0.5');
+    aipSet(previewResult, 'display', 'block');
     previewResult.innerHTML = 'Generating' + threeDots();
     
     try {
@@ -19182,7 +21500,7 @@ showNamingSettings(container) {
       previewResult.textContent = `Error: ${error.message}`;
     } finally {
       previewBtn.disabled = false;
-      previewBtn.style.opacity = '1';
+      aipSet(previewBtn, 'opacity', '1');
     }
   });
 },
@@ -19191,18 +21509,18 @@ showConversationsSettings(container) {
 container.empty();
 
 const section = container.createDiv({ cls: 'ai-settings-section' });
-section.style.background = 'var(--background-secondary)';
-section.style.borderRadius = '8px';
-section.style.padding = '20px';
-section.style.marginBottom = '20px';
+aipSet(section, 'background', 'var(--background-secondary)');
+aipSet(section, 'borderRadius', '8px');
+aipSet(section, 'padding', '20px');
+aipSet(section, 'marginBottom', '20px');
 section.style.border = '1px solid var(--background-modifier-border)';
 
 const h3 = section.createEl('h3');
-h3.style.display = 'flex';
-h3.style.alignItems = 'center';
+aipSet(h3, 'display', 'flex');
+aipSet(h3, 'alignItems', 'center');
 const h3Icon = h3.createSpan();
 setIcon(h3Icon, 'message-square');
-h3Icon.style.marginRight = '8px';
+aipSet(h3Icon, 'marginRight', '8px');
 h3.appendChild(document.createTextNode('Conversation Management'));
 
 // Stats summary
@@ -19210,49 +21528,33 @@ const allSessions = this.plugin._sessionManager.getAllSessions({ excludeTemporar
 const needsNaming = this.plugin._sessionManager.getSessionsNeedingNaming();
 
 const statsRow = section.createDiv({ cls: 'ai-stats-row' });
-statsRow.style.display = 'flex';
-statsRow.style.alignItems = 'center';
-statsRow.style.justifyContent = 'space-between';
-statsRow.style.marginBottom = '20px';
-statsRow.style.padding = '12px';
-statsRow.style.background = 'var(--background-primary)';
-statsRow.style.borderRadius = '8px';
-statsRow.style.border = '1px solid var(--background-modifier-border)';
+statsRow.addClass('aip-s953317a3');
 
 const statsText = statsRow.createDiv({ cls: 'ai-stats-text' });
-statsText.style.display = 'flex';
-statsText.style.gap = '20px';
+statsText.addClass('aip-sb37d55e2');
 
 const totalStat = statsText.createDiv({ cls: 'ai-stat' });
 totalStat.innerHTML = `<strong>Total:</strong> ${allSessions.length}`;
-totalStat.style.fontSize = '14px';
+totalStat.addClass('aip-sf3c136e');
 
 const namingStat = statsText.createDiv({ cls: 'ai-stat' });
 namingStat.innerHTML = `<strong>Need Naming:</strong> ${needsNaming.length}`;
-namingStat.style.fontSize = '14px';
+namingStat.addClass('aip-sf3c136e');
 
 // Optional Name All button (only shows if there are conversations needing naming)
 if (needsNaming.length > 0) {
   const nameAllBtn = statsRow.createEl('button', { cls: 'ai-name-all-btn' });
   const nameIcon = nameAllBtn.createSpan();
   setIcon(nameIcon, 'type');
-  nameIcon.style.marginRight = '4px';
+  nameIcon.addClass('aip-s7c38c9cb');
   const nameText = nameAllBtn.createSpan();
   nameText.textContent = 'Name All';
   
-  nameAllBtn.style.padding = '6px 12px';
-  nameAllBtn.style.borderRadius = '6px';
-  nameAllBtn.style.border = 'none';
-  nameAllBtn.style.background = 'var(--interactive-accent)';
-  nameAllBtn.style.color = 'var(--text-on-accent)';
-  nameAllBtn.style.cursor = 'pointer';
-  nameAllBtn.style.fontSize = '12px';
-  nameAllBtn.style.display = 'flex';
-  nameAllBtn.style.alignItems = 'center';
+  nameAllBtn.addClass('aip-s84b51dc0');
   
   nameAllBtn.addEventListener('click', async () => {
     nameAllBtn.disabled = true;
-    nameAllBtn.style.opacity = '0.5';
+    aipSet(nameAllBtn, 'opacity', '0.5');
     
     let named = 0;
     let failed = 0;
@@ -19285,19 +21587,13 @@ if (needsNaming.length > 0) {
     }
     
     nameAllBtn.disabled = false;
-    nameAllBtn.style.opacity = '1';
+    aipSet(nameAllBtn, 'opacity', '1');
   });
 }
 
 // Conversation List
 const sessionList = section.createDiv({ cls: 'ai-session-list' });
-sessionList.style.maxHeight = '300px';
-sessionList.style.overflowY = 'auto';
-sessionList.style.border = '1px solid var(--background-modifier-border)';
-sessionList.style.borderRadius = '8px';
-sessionList.style.padding = '8px';
-sessionList.style.marginBottom = '16px';
-sessionList.style.backgroundColor = 'var(--background-primary)';
+sessionList.addClass('aip-s3ced8309');
 
 const sessions = this.plugin._sessionManager.getAllSessions({ excludeTemporary: true });
 
@@ -19306,74 +21602,48 @@ if (sessions.length === 0) {
     cls: 'ai-empty-sessions',
     text: 'No conversations yet'
   });
-  emptyMsg.style.textAlign = 'center';
-  emptyMsg.style.padding = '40px 20px';
-  emptyMsg.style.color = 'var(--text-muted)';
-  emptyMsg.style.fontSize = '14px';
+  emptyMsg.addClass('aip-sffc751b2');
 } else {
   sessions.forEach(session => {
     const sessionRow = sessionList.createDiv({ 
       cls: `ai-session-row ${this.plugin._sessionManager.activeId === session.id ? 'active' : ''}` 
     });
-    sessionRow.style.display = 'flex';
-    sessionRow.style.justifyContent = 'space-between';
-    sessionRow.style.alignItems = 'center';
-    sessionRow.style.padding = '10px 12px';
-    sessionRow.style.borderRadius = '6px';
-    sessionRow.style.marginBottom = '6px';
-    sessionRow.style.backgroundColor = 'var(--background-secondary)';
+    sessionRow.addClass('aip-sfe7341c6');
+    aipSet(sessionRow, 'backgroundColor', 'var(--background-secondary)');
     sessionRow.style.border = '1px solid var(--background-modifier-border)';
     
     if (this.plugin._sessionManager.activeId === session.id) {
-      sessionRow.style.backgroundColor = 'rgba(var(--interactive-accent-rgb), 0.1)';
+      aipSet(sessionRow, 'backgroundColor', 'rgba(var(--interactive-accent-rgb), 0.1)');
       sessionRow.style.borderColor = 'var(--interactive-accent)';
     }
     
     // Session info
     const sessionInfo = sessionRow.createDiv({ cls: 'ai-session-info' });
-    sessionInfo.style.flex = '1';
-    sessionInfo.style.minWidth = '0';
+    sessionInfo.addClass('aip-sddfb4a8a');
     
     const nameSpan = sessionInfo.createEl('div', { cls: 'ai-session-name' });
     nameSpan.textContent = session.name;
-    nameSpan.style.fontWeight = '600';
-    nameSpan.style.fontSize = '14px';
-    nameSpan.style.color = 'var(--text-normal)';
-    nameSpan.style.marginBottom = '2px';
-    nameSpan.style.whiteSpace = 'nowrap';
-    nameSpan.style.overflow = 'hidden';
-    nameSpan.style.textOverflow = 'ellipsis';
+    nameSpan.addClass('aip-sdfd7379c');
     
     const messageCount = sessionInfo.createEl('div', { 
       cls: 'ai-session-count',
       text: `${session.messages.length} message${session.messages.length !== 1 ? 's' : ''}` 
     });
-    messageCount.style.fontSize = '12px';
-    messageCount.style.color = 'var(--text-muted)';
+    messageCount.addClass('aip-s7fca1955');
     
     // Session actions
     const sessionActions = sessionRow.createDiv({ cls: 'ai-session-actions' });
-    sessionActions.style.display = 'flex';
-    sessionActions.style.gap = '6px';
-    sessionActions.style.flexShrink = '0';
+    sessionActions.addClass('aip-sc325298c');
     
     // Copy button
     const duplicateBtn = sessionActions.createEl('button', { cls: 'ai-session-action-btn duplicate' });
     const duplicateIcon = duplicateBtn.createSpan();
-    duplicateIcon.style.marginRight = '4px';
-    duplicateIcon.style.display = 'inline-flex';
-    duplicateIcon.style.verticalAlign = 'middle';
+    duplicateIcon.addClass('aip-s93d6e909');
     const duplicateText = duplicateBtn.createSpan();
     duplicateText.textContent = 'duplicate';
-    duplicateText.style.verticalAlign = 'middle';
+    duplicateText.addClass('aip-s5f8df685');
     
-    duplicateBtn.style.padding = '4px 8px';
-    duplicateBtn.style.borderRadius = '4px';
-    duplicateBtn.style.border = '1px solid var(--background-modifier-border)';
-    duplicateBtn.style.backgroundColor = 'var(--background-secondary)';
-    duplicateBtn.style.color = 'var(--text-normal)';
-    duplicateBtn.style.cursor = 'pointer';
-    duplicateBtn.style.fontSize = '11px';
+    duplicateBtn.addClass('aip-sa682425e');
     
     duplicateBtn.addEventListener('click', () => {
       new PromptModal(this.plugin.app, {
@@ -19398,13 +21668,7 @@ if (sessions.length === 0) {
       text: 'Activate',
       cls: 'ai-session-action-btn'
     });
-    switchBtn.style.padding = '4px 8px';
-    switchBtn.style.borderRadius = '4px';
-    switchBtn.style.border = '1px solid var(--background-modifier-border)';
-    switchBtn.style.backgroundColor = 'var(--background-secondary)';
-    switchBtn.style.color = 'var(--text-normal)';
-    switchBtn.style.cursor = 'pointer';
-    switchBtn.style.fontSize = '11px';
+    switchBtn.addClass('aip-sa682425e');
     
     switchBtn.addEventListener('click', () => {
       this.plugin._sessionManager.switchTo(session.id);
@@ -19419,13 +21683,7 @@ if (sessions.length === 0) {
       text: 'Delete',
       cls: 'ai-session-action-btn delete'
     });
-    deleteBtn.style.padding = '4px 8px';
-    deleteBtn.style.borderRadius = '4px';
-    deleteBtn.style.border = '1px solid var(--text-error)';
-    deleteBtn.style.backgroundColor = 'rgba(var(--background-modifier-error-rgb), 0.1)';
-    deleteBtn.style.color = 'var(--text-error)';
-    deleteBtn.style.cursor = 'pointer';
-    deleteBtn.style.fontSize = '11px';
+    deleteBtn.addClass('aip-s6005fbe4');
     
     deleteBtn.addEventListener('click', () => {
       new ConfirmModal(this.plugin.app, {
@@ -19447,20 +21705,12 @@ if (sessions.length === 0) {
     const saveBtn = sessionActions.createEl('button', { cls: 'ai-session-action-btn save' });
     const saveIcon = saveBtn.createSpan();
     setIcon(saveIcon, 'save');
-    saveIcon.style.marginRight = '4px';
-    saveIcon.style.display = 'inline-flex';
-    saveIcon.style.verticalAlign = 'middle';
+    saveIcon.addClass('aip-s93d6e909');
     const saveText = saveBtn.createSpan();
     saveText.textContent = 'Save';
-    saveText.style.verticalAlign = 'middle';
+    saveText.addClass('aip-s5f8df685');
     
-    saveBtn.style.padding = '4px 8px';
-    saveBtn.style.borderRadius = '4px';
-    saveBtn.style.border = '1px solid #2e7d32';
-    saveBtn.style.backgroundColor = 'rgba(46, 125, 50, 0.1)';
-    saveBtn.style.color = '#2e7d32';
-    saveBtn.style.cursor = 'pointer';
-    saveBtn.style.fontSize = '11px';
+    saveBtn.addClass('aip-sa2d9b05e');
     
     saveBtn.addEventListener('click', async () => {
       await this.saveConversationToFile(session);
@@ -19471,40 +21721,24 @@ if (sessions.length === 0) {
 
 // New conversation section
 const newSessionSection = section.createDiv({ cls: 'ai-new-session-section' });
-newSessionSection.style.display = 'flex';
-newSessionSection.style.gap = '10px';
-newSessionSection.style.marginBottom = '16px';
+newSessionSection.addClass('aip-s4e3f4481');
 
 const newSessionInput = newSessionSection.createEl('input', {
   type: 'text',
   placeholder: 'New conversation name (leave empty for auto-name)',
   cls: 'ai-new-session-input'
 });
-newSessionInput.style.flex = '1';
-newSessionInput.style.padding = '10px 14px';
-newSessionInput.style.borderRadius = '8px';
-newSessionInput.style.border = '1px solid var(--background-modifier-border)';
-newSessionInput.style.backgroundColor = 'var(--background-primary)';
-newSessionInput.style.color = 'var(--text-normal)';
-newSessionInput.style.fontSize = '14px';
+newSessionInput.addClass('aip-s14a99774');
 
 const newSessionBtn = newSessionSection.createEl('button', { cls: 'ai-new-session-btn' });
 const newIcon = newSessionBtn.createSpan();
 setIcon(newIcon, 'plus');
-newIcon.style.marginRight = '6px';
-newIcon.style.display = 'inline-flex';
-newIcon.style.verticalAlign = 'middle';
+newIcon.addClass('aip-s417908ef');
 const newText = newSessionBtn.createSpan();
 newText.textContent = 'New Conversation';
-newText.style.verticalAlign = 'middle';
+newText.addClass('aip-s5f8df685');
 
-newSessionBtn.style.padding = '10px 16px';
-newSessionBtn.style.borderRadius = '8px';
-newSessionBtn.style.border = '1px solid var(--background-modifier-border)';
-newSessionBtn.style.backgroundColor = 'var(--interactive-accent)';
-newSessionBtn.style.color = 'var(--text-on-accent)';
-newSessionBtn.style.cursor = 'pointer';
-newSessionBtn.style.fontSize = '14px';
+newSessionBtn.addClass('aip-s10903dea');
 
 newSessionBtn.addEventListener('click', () => {
   const name = newSessionInput.value.trim();
@@ -19533,29 +21767,18 @@ newSessionBtn.addEventListener('click', () => {
 
 // Bottom buttons row
 const bottomButtonsRow = section.createDiv({ cls: 'ai-bottom-buttons-row' });
-bottomButtonsRow.style.display = 'flex';
-bottomButtonsRow.style.gap = '10px';
-bottomButtonsRow.style.marginTop = '16px';
+bottomButtonsRow.addClass('aip-s11cb9425');
 
 // Delete All button
 const clearAllBtn = bottomButtonsRow.createEl('button', { cls: 'ai-clear-all-btn' });
 const clearIcon = clearAllBtn.createSpan();
 setIcon(clearIcon, 'trash-2');
-clearIcon.style.marginRight = '6px';
-clearIcon.style.display = 'inline-flex';
-clearIcon.style.verticalAlign = 'middle';
+clearIcon.addClass('aip-s417908ef');
 const clearText = clearAllBtn.createSpan();
 clearText.textContent = 'Delete All Conversations';
-clearText.style.verticalAlign = 'middle';
+clearText.addClass('aip-s5f8df685');
 
-clearAllBtn.style.flex = '1';
-clearAllBtn.style.padding = '12px';
-clearAllBtn.style.borderRadius = '8px';
-clearAllBtn.style.border = '1px solid var(--text-error)';
-clearAllBtn.style.backgroundColor = 'rgba(var(--background-modifier-error-rgb), 0.1)';
-clearAllBtn.style.color = 'var(--text-error)';
-clearAllBtn.style.cursor = 'pointer';
-clearAllBtn.style.fontSize = '14px';
+clearAllBtn.addClass('aip-s137039ad');
 
 clearAllBtn.addEventListener('click', () => {
   new ConfirmModal(this.plugin.app, {
@@ -19578,21 +21801,12 @@ clearAllBtn.addEventListener('click', () => {
 const exportAllBtn = bottomButtonsRow.createEl('button', { cls: 'ai-export-all-btn' });
 const exportIcon = exportAllBtn.createSpan();
 setIcon(exportIcon, 'download');
-exportIcon.style.marginRight = '6px';
-exportIcon.style.display = 'inline-flex';
-exportIcon.style.verticalAlign = 'middle';
+exportIcon.addClass('aip-s417908ef');
 const exportText = exportAllBtn.createSpan();
 exportText.textContent = 'Export All';
-exportText.style.verticalAlign = 'middle';
+exportText.addClass('aip-s5f8df685');
 
-exportAllBtn.style.flex = '1';
-exportAllBtn.style.padding = '12px';
-exportAllBtn.style.borderRadius = '8px';
-exportAllBtn.style.border = '1px solid var(--background-modifier-border)';
-exportAllBtn.style.backgroundColor = 'var(--background-secondary)';
-exportAllBtn.style.color = 'var(--text-normal)';
-exportAllBtn.style.cursor = 'pointer';
-exportAllBtn.style.fontSize = '14px';
+exportAllBtn.addClass('aip-sd161c22f');
 
 exportAllBtn.addEventListener('click', async () => {
   const sessions = this.plugin._sessionManager.getAllSessions({ excludeTemporary: true });
@@ -19602,7 +21816,7 @@ exportAllBtn.addEventListener('click', async () => {
   }
   
   exportAllBtn.disabled = true;
-  exportAllBtn.style.opacity = '0.5';
+  aipSet(exportAllBtn, 'opacity', '0.5');
   
   let exported = 0;
   let failed = 0;
@@ -19611,8 +21825,7 @@ exportAllBtn.addEventListener('click', async () => {
     try {
       const content = this.plugin._sessionManager.exportToMarkdown(session);
       const folderPath = this.plugin.settings.conversationsFolder || 'AI Conversations';
-      const baseName = session.name.replace(/[\\/:*?"<>|]/g, '_');
-      
+      const baseName = formatConversationName(this.plugin.settings.conversationNameTemplate, session);
       const folderExists = await this.app.vault.adapter.exists(folderPath);
       if (!folderExists) {
         await this.app.vault.createFolder(folderPath);
@@ -19630,7 +21843,7 @@ exportAllBtn.addEventListener('click', async () => {
   new Notice(`✓ Exported ${exported} conversations${failed > 0 ? `, ${failed} failed` : ''}`);
   
   exportAllBtn.disabled = false;
-  exportAllBtn.style.opacity = '1';
+  aipSet(exportAllBtn, 'opacity', '1');
 });
 
 this._createConversationOptions(container);
@@ -19643,15 +21856,10 @@ async saveConversationToFile(session) {
     // Interactive notification with an "Open Note" button
     const frag = document.createDocumentFragment();
     const container = frag.createDiv();
-    container.style.display = 'flex';
-    container.style.alignItems = 'center';
-    container.style.gap = '12px';
+    container.addClass('aip-sdc7a3353');
     container.createSpan({ text: `✓ Saved: ${file.name}` });
     const btn = container.createEl('button', { text: 'Open Note', cls: 'mod-cta' });
-    btn.style.padding = '2px 10px';
-    btn.style.height = 'auto';
-    btn.style.fontSize = '0.85em';
-    btn.style.cursor = 'pointer';
+    btn.addClass('aip-s62a43c2a');
     btn.addEventListener('click', () => this.plugin.app.workspace.getLeaf(true).openFile(file));
     new Notice(frag, 15000);
   } catch (error) {
@@ -19672,11 +21880,7 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
   // ── Outer row holding both buttons ──────────────────────────────────────
   const row = container.createDiv({ cls: 'ai-provider-action-row' });
-  row.style.display    = 'flex';
-  row.style.gap        = '8px';
-  row.style.marginTop  = '10px';
-  row.style.alignItems = 'stretch';
-  row.style.position   = 'relative';  // anchor for the dropdown
+  row.addClass('aip-s95bc3d88');
 
   // ── IMG button ──────────────────────────────────────────────────────────
   const imgBtn = row.createEl('button', { cls: 'ai-img-cap-btn' });
@@ -19690,41 +21894,35 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
     const iconSpan = imgBtn.createSpan();
     setIcon(iconSpan, 'image');
-    iconSpan.style.display      = 'inline-flex';
-    iconSpan.style.verticalAlign = 'middle';
-    iconSpan.style.marginRight  = '5px';
+    iconSpan.addClass('aip-sc6a74ec8');
 
     const label = imgBtn.createSpan();
     label.textContent        = 'IMG';
-    label.style.verticalAlign = 'middle';
-    label.style.fontSize     = '13px';
-    label.style.fontWeight   = '600';
+    label.addClass('aip-s2e3ea01a');
 
     const chevron = imgBtn.createSpan();
     chevron.textContent        = ' ▾';
-    chevron.style.fontSize     = '10px';
-    chevron.style.verticalAlign = 'middle';
-    chevron.style.opacity      = '0.7';
+    chevron.addClass('aip-saec2af');
 
     // Accent dot when any capability is on
     imgBtn.style.borderColor = anyOn
       ? 'var(--interactive-accent)'
       : 'var(--background-modifier-border)';
-    imgBtn.style.color = anyOn
+    aipSet(imgBtn, 'color', anyOn
       ? 'var(--interactive-accent)'
-      : 'var(--text-muted)';
+      : 'var(--text-muted)');
   };
 
   (this._imgRefreshers = this._imgRefreshers || {})[providerKey] = imgBtnInner;
 
-  imgBtn.style.padding      = '10px 12px';
-  imgBtn.style.borderRadius = '8px';
+  aipSet(imgBtn, 'padding', '10px 12px');
+  aipSet(imgBtn, 'borderRadius', '8px');
   imgBtn.style.border       = '1px solid var(--background-modifier-border)';
-  imgBtn.style.background   = 'var(--background-secondary)';
-  imgBtn.style.cursor       = 'pointer';
-  imgBtn.style.display      = 'flex';
-  imgBtn.style.alignItems   = 'center';
-  imgBtn.style.flexShrink   = '0';
+  aipSet(imgBtn, 'background', 'var(--background-secondary)');
+  aipSet(imgBtn, 'cursor', 'pointer');
+  aipSet(imgBtn, 'display', 'flex');
+  aipSet(imgBtn, 'alignItems', 'center');
+  aipSet(imgBtn, 'flexShrink', '0');
   imgBtnInner();
 
   // ── Floating dropdown ───────────────────────────────────────────────────
@@ -19740,51 +21938,26 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
     // Position dropdown below the IMG button
     dropdown = document.body.createDiv({ cls: 'ai-img-cap-dropdown' });
-    dropdown.style.position     = 'fixed';
-    dropdown.style.zIndex       = '9999';
-    dropdown.style.background   = 'var(--background-primary)';
-    dropdown.style.border       = '1px solid var(--background-modifier-border)';
-    dropdown.style.borderRadius = '10px';
-    dropdown.style.boxShadow    = '0 8px 24px rgba(0,0,0,0.18)';
-    dropdown.style.padding      = '14px 16px';
-    dropdown.style.minWidth     = '210px';
-    dropdown.style.display      = 'flex';
-    dropdown.style.flexDirection = 'column';
-    dropdown.style.gap          = '10px';
+    dropdown.addClass('aip-s746997be');
 
     // Position it below the button
     const rect = imgBtn.getBoundingClientRect();
-    dropdown.style.top  = `${rect.bottom + 6}px`;
-    dropdown.style.left = `${rect.left}px`;
+    aipSet(dropdown, 'top', `${rect.bottom + 6}px`);
+    aipSet(dropdown, 'left', `${rect.left}px`);
 
     // Header
     const header = dropdown.createDiv();
-    header.style.fontSize   = '11px';
-    header.style.fontWeight = '700';
-    header.style.color      = 'var(--text-muted)';
-    header.style.letterSpacing = '0.06em';
-    header.style.textTransform = 'uppercase';
-    header.style.marginBottom = '2px';
+    header.addClass('aip-sc9f990ff');
     header.textContent = 'Image Capabilities';
 
     const makeCap = (label, capKey, icon) => {
       const item = dropdown.createDiv({ cls: 'ai-img-cap-item' });
-      item.style.display     = 'flex';
-      item.style.alignItems  = 'center';
-      item.style.gap         = '10px';
-      item.style.padding     = '8px 10px';
-      item.style.borderRadius = '7px';
-      item.style.cursor      = 'pointer';
+      item.addClass('aip-s7d8bf866');
       item.style.border      = '1px solid var(--background-modifier-border)';
-      item.style.background  = 'var(--background-secondary)';
-      item.style.transition  = 'background 0.15s';
+      aipSet(item, 'background', 'var(--background-secondary)');
 
       const cb = item.createEl('input', { type: 'checkbox' });
-      cb.style.width        = '16px';
-      cb.style.height       = '16px';
-      cb.style.accentColor  = 'var(--interactive-accent)';
-      cb.style.cursor       = 'pointer';
-      cb.style.flexShrink   = '0';
+      cb.addClass('aip-sc84f2dfc');
 
       // Ensure nested settings object exists
       if (!this.plugin.settings.imageCapabilities) this.plugin.settings.imageCapabilities = {};
@@ -19794,22 +21967,19 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
       cb.checked = !!this.plugin.settings.imageCapabilities[providerKey][capKey];
 
       const iconSpan = item.createSpan();
-      iconSpan.style.display     = 'inline-flex';
-      iconSpan.style.flexShrink  = '0';
+      iconSpan.addClass('aip-s6662617f');
       setIcon(iconSpan, icon);
 
       const txt = item.createSpan();
       txt.textContent  = label;
-      txt.style.fontSize   = '13px';
-      txt.style.fontWeight = '500';
-      txt.style.color      = 'var(--text-normal)';
-      txt.style.flex       = '1';
+      txt.addClass('aip-s75ef930');
+      aipSet(txt, 'color', 'var(--text-normal)');
 
       const updateItem = () => {
         const on = cb.checked;
-        item.style.background   = on ? 'rgba(var(--interactive-accent-rgb),0.12)' : 'var(--background-secondary)';
+        aipSet(item, 'background', on ? 'rgba(var(--interactive-accent-rgb),0.12)' : 'var(--background-secondary)');
         item.style.borderColor  = on ? 'var(--interactive-accent)'                : 'var(--background-modifier-border)';
-        txt.style.color         = on ? 'var(--interactive-accent)'                : 'var(--text-normal)';
+        aipSet(txt, 'color', on ? 'var(--interactive-accent)'                : 'var(--text-normal)');
       };
       updateItem();
 
@@ -19847,35 +22017,31 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
     const iconSpan = streamBtn.createSpan();
     setIcon(iconSpan, 'activity');
-    iconSpan.style.display      = 'inline-flex';
-    iconSpan.style.verticalAlign = 'middle';
-    iconSpan.style.marginRight  = '5px';
+    iconSpan.addClass('aip-sc6a74ec8');
 
     const label = streamBtn.createSpan();
     label.textContent        = 'Stream';
-    label.style.verticalAlign = 'middle';
-    label.style.fontSize     = '13px';
-    label.style.fontWeight   = '600';
+    label.addClass('aip-s2e3ea01a');
 
     streamBtn.style.borderColor = isEnabled
       ? 'var(--interactive-accent)'
       : 'var(--background-modifier-border)';
-    streamBtn.style.color = isEnabled
+    aipSet(streamBtn, 'color', isEnabled
       ? 'var(--interactive-accent)'
-      : 'var(--text-muted)';
+      : 'var(--text-muted)');
     streamBtn.title = isEnabled
       ? 'Streaming ON — click to disable'
       : 'Streaming OFF — click to enable';
   };
 
-  streamBtn.style.padding      = '10px 12px';
-  streamBtn.style.borderRadius = '8px';
+  aipSet(streamBtn, 'padding', '10px 12px');
+  aipSet(streamBtn, 'borderRadius', '8px');
   streamBtn.style.border       = '1px solid var(--background-modifier-border)';
-  streamBtn.style.background   = 'var(--background-secondary)';
-  streamBtn.style.cursor       = 'pointer';
-  streamBtn.style.display      = 'flex';
-  streamBtn.style.alignItems   = 'center';
-  streamBtn.style.flexShrink   = '0';
+  aipSet(streamBtn, 'background', 'var(--background-secondary)');
+  aipSet(streamBtn, 'cursor', 'pointer');
+  aipSet(streamBtn, 'display', 'flex');
+  aipSet(streamBtn, 'alignItems', 'center');
+  aipSet(streamBtn, 'flexShrink', '0');
   renderStreamBtn();
 
   streamBtn.addEventListener('click', () => {
@@ -19888,25 +22054,16 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
   // ── Test Connection button ──────────────────────────────────────────────
   const btn = row.createEl('button', { cls: 'ai-test-btn' });
-  btn.style.flex        = '1';
-  btn.style.padding     = '12px';
-  btn.style.borderRadius = '8px';
-  btn.style.border      = '1px solid var(--background-modifier-border)';
-  btn.style.background  = 'var(--background-secondary)';
-  btn.style.color       = 'var(--text-normal)';
-  btn.style.cursor      = 'pointer';
-  btn.style.fontSize    = '14px';
+  btn.addClass('aip-s791d2939');
 
   const renderBtnContent = () => {
     btn.empty();
     const icon = btn.createSpan();
     setIcon(icon, 'refresh-cw');
-    icon.style.marginRight  = '6px';
-    icon.style.display      = 'inline-flex';
-    icon.style.verticalAlign = 'middle';
+    icon.addClass('aip-s417908ef');
     const text = btn.createSpan();
     text.textContent        = 'Test Connection';
-    text.style.verticalAlign = 'middle';
+    text.addClass('aip-s5f8df685');
   };
   renderBtnContent();
 
@@ -19930,7 +22087,7 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
 createInputField(container, label, key, value, type = 'text', placeholder = '') {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom = '16px';
+  row.addClass('aip-s50fbb219');
   
   row.createEl('label', { text: label }).style.display = 'block';
   
@@ -19939,14 +22096,7 @@ createInputField(container, label, key, value, type = 'text', placeholder = '') 
     value: value,
     placeholder: placeholder
   });
-  input.style.width = '100%';
-  input.style.padding = '10px 14px';
-  input.style.borderRadius = '8px';
-  input.style.border = '1px solid var(--background-modifier-border)';
-  input.style.backgroundColor = 'var(--background-primary)';
-  input.style.color = 'var(--text-normal)';
-  input.style.fontSize = '14px';
-  input.style.boxSizing = 'border-box';
+  input.addClass('aip-s5a1bb1f');
   
   input.addEventListener('change', (e) => {
     this.plugin.settings[key] = type === 'number' ? parseInt(e.target.value) : e.target.value;
@@ -19958,7 +22108,7 @@ createInputField(container, label, key, value, type = 'text', placeholder = '') 
 createModelField(container, label, key, placeholder, providerId, triggerInputs = []) {
   const input = this.createInputField(container, label, key, this.plugin.settings[key] ?? '', 'text', placeholder);
   const row = input.parentElement;
-  row.style.position = 'relative';
+  aipSet(row, 'position', 'relative');
   input.setAttribute('autocomplete', 'off');
 
   // Model changed → apply the catalog's image defaults (only ever switches things on)
@@ -19972,21 +22122,10 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
 
   // ── Suggestion panel ────────────────────────────────────────────────
   const panel = row.createDiv({ cls: 'ai-model-suggestions' });
-  panel.style.display         = 'none';
-  panel.style.position        = 'absolute';
-  panel.style.left            = '0';
-  panel.style.right           = '0';
-  panel.style.zIndex          = '50';
-  panel.style.maxHeight       = '240px';
-  panel.style.overflowY       = 'auto';
-  panel.style.background      = 'var(--background-primary)';
-  panel.style.border          = '1px solid var(--background-modifier-border)';
-  panel.style.borderRadius    = '8px';
-  panel.style.padding         = '6px';
-  panel.style.boxShadow       = '0 6px 20px rgba(0,0,0,0.2)';
-  panel.style.boxSizing       = 'border-box';
+  panel.addClass('aip-s13a32aea');
+  aipSet(panel, 'display', 'none');
 
-  const hidePanel = () => { panel.style.display = 'none'; };
+  const hidePanel = () => { aipSet(panel, 'display', 'none'); };
   const showPanel = () => {
     const models = getModels();
     const q = input.value.trim().toLowerCase();
@@ -19994,25 +22133,20 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
     const list = (!q || exact) ? models : models.filter(m => m.toLowerCase().includes(q));
     panel.empty();
     if (!list.length) { hidePanel(); return; }
-    panel.style.top = (input.offsetTop + input.offsetHeight + 2) + 'px';
+    aipSet(panel, 'top', (input.offsetTop + input.offsetHeight + 2) + 'px');
     list.forEach(m => {
       const item = panel.createDiv();
       item.createSpan({ text: m });
       const friendly = this.plugin.modelCatalog.nameFor(providerId, m);
       if (friendly) {
         const nm = item.createSpan({ text: `  ·  ${friendly}` });
-        nm.style.color = 'var(--text-muted)';
-        nm.style.fontWeight = '400';
+        nm.addClass('aip-s12976d99');
       }
-      item.style.padding = '8px 10px';
-      item.style.borderRadius = '5px';
-      item.style.cursor = 'pointer';
-      item.style.fontSize = '13px';
-      item.style.color = 'var(--text-normal)';
-      item.style.transition = 'background 0.1s';
-      if (m === input.value) { item.style.color = 'var(--text-accent)'; item.style.fontWeight = '600'; }
-      item.addEventListener('mouseenter', () => { item.style.background = 'var(--background-secondary)'; });
-      item.addEventListener('mouseleave', () => { item.style.background = 'transparent'; });
+      item.addClass('aip-sa89f536d');
+      aipSet(item, 'color', 'var(--text-normal)');
+      if (m === input.value) { aipSet(item, 'color', 'var(--text-accent)'); aipSet(item, 'fontWeight', '600'); }
+      item.addEventListener('mouseenter', () => { aipSet(item, 'background', 'var(--background-secondary)'); });
+      item.addEventListener('mouseleave', () => { aipSet(item, 'background', 'transparent'); });
       item.addEventListener('mousedown', (e) => {
         e.preventDefault();
         input.value = m;
@@ -20020,7 +22154,7 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
         hidePanel();
       });
     });
-    panel.style.display = 'block';
+    aipSet(panel, 'display', 'block');
   };
 
   input.addEventListener('focus', showPanel);
@@ -20029,23 +22163,18 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
 
   // ── Status line + manual refresh ────────────────────────────────────
   const bar = row.createDiv();
-  bar.style.display    = 'flex';
-  bar.style.alignItems = 'center';
-  bar.style.gap        = '10px';
-  bar.style.marginTop  = '6px';
+  bar.addClass('aip-sed5dd7d6');
 
   const refreshBtn = bar.createEl('button', { text: '↻ Fetch available models' });
-  refreshBtn.style.fontSize = '12px';
-  refreshBtn.style.padding  = '4px 10px';
-  refreshBtn.style.cursor   = 'pointer';
+  refreshBtn.addClass('aip-s92aabdd3');
 
   const status = bar.createSpan();
-  status.style.fontSize = '12px';
-  status.style.color    = 'var(--text-muted)';
+  status.addClass('aip-s51989dc4');
+  aipSet(status, 'color', 'var(--text-muted)');
 
   const setStatus = (text, isError = false) => {
     setStatusText(status, text);
-    status.style.color = isError ? 'var(--text-error)' : 'var(--text-muted)';
+    aipSet(status, 'color', isError ? 'var(--text-error)' : 'var(--text-muted)');
   };
 
   let token = 0;
@@ -20129,7 +22258,7 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
 createReasoningField(container, providerId, modelInput) {
   const DEFAULT_LABEL = 'Default (not sent — provider decides)';
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom = '16px';
+  row.addClass('aip-s50fbb219');
 
   row.createEl('label', { text: 'Reasoning effort:' }).style.display = 'block';
 
@@ -20137,32 +22266,17 @@ createReasoningField(container, providerId, modelInput) {
   const trigger = row.createDiv();
   trigger.setAttribute('role', 'button');
   trigger.setAttribute('tabindex', '0');
-  trigger.style.display         = 'flex';
-  trigger.style.alignItems      = 'center';
-  trigger.style.justifyContent  = 'space-between';
-  trigger.style.gap             = '10px';
-  trigger.style.width           = '100%';
-  trigger.style.padding         = '10px 14px';
-  trigger.style.borderRadius    = '8px';
+  trigger.addClass('aip-sa4696d3');
   trigger.style.border          = '1px solid var(--background-modifier-border)';
-  trigger.style.background      = 'var(--background-primary)';
-  trigger.style.color           = 'var(--text-normal)';
-  trigger.style.fontSize        = '14px';
-  trigger.style.boxSizing       = 'border-box';
-  trigger.style.cursor          = 'pointer';
-  trigger.style.userSelect      = 'none';
-  trigger.style.transition      = 'border-color 0.15s, opacity 0.15s';
+  aipSet(trigger, 'cursor', 'pointer');
 
   const triggerText = trigger.createSpan();
   const chevron = trigger.createSpan();
-  chevron.style.display = 'flex';
-  chevron.style.color = 'var(--text-muted)';
+  chevron.addClass('aip-s27047b4');
   setIcon(chevron, 'chevron-down');
 
   const hint = row.createDiv();
-  hint.style.fontSize  = '12px';
-  hint.style.color     = 'var(--text-muted)';
-  hint.style.marginTop = '4px';
+  hint.addClass('aip-s7a6e02d0');
 
   const state = { values: [], current: '' };
   let menu = null;
@@ -20177,9 +22291,9 @@ createReasoningField(container, providerId, modelInput) {
   const updateTrigger = () => {
     triggerText.textContent = state.current || DEFAULT_LABEL;
     const hasChoices = state.values.length > 0;
-    trigger.style.opacity = hasChoices ? '1' : '0.6';
-    trigger.style.cursor  = hasChoices ? 'pointer' : 'default';
-    chevron.style.visibility = hasChoices ? 'visible' : 'hidden';
+    aipSet(trigger, 'opacity', hasChoices ? '1' : '0.6');
+    aipSet(trigger, 'cursor', hasChoices ? 'pointer' : 'default');
+    aipSet(chevron, 'visibility', hasChoices ? 'visible' : 'hidden');
   };
 
   const choose = async (value) => {
@@ -20196,42 +22310,25 @@ createReasoningField(container, providerId, modelInput) {
 
     // Same look as the plugin's other floating menus
     menu = document.body.createDiv({ cls: 'ai-reasoning-menu' });
-    menu.style.position     = 'fixed';
-    menu.style.zIndex       = '9999';
-    menu.style.left         = `${rect.left}px`;
-    menu.style.width        = `${rect.width}px`;
-    menu.style.maxHeight    = '260px';
-    menu.style.overflowY    = 'auto';
-    menu.style.boxSizing    = 'border-box';
-    menu.style.padding      = '6px';
-    menu.style.background   = 'var(--background-primary)';
-    menu.style.border       = '1px solid var(--background-modifier-border)';
-    menu.style.borderRadius = '8px';
-    menu.style.boxShadow    = '0 6px 20px rgba(0,0,0,0.2)';
+    menu.addClass('aip-s78644bcf');
+    aipSet(menu, 'left', `${rect.left}px`);
+    aipSet(menu, 'width', `${rect.width}px`);
 
     // Open upward if there isn't room below
     const below = window.innerHeight - rect.bottom;
-    if (below < 220 && rect.top > below) { menu.style.bottom = `${window.innerHeight - rect.top + 6}px`; }
-    else                                 { menu.style.top    = `${rect.bottom + 6}px`; }
+    if (below < 220 && rect.top > below) { aipSet(menu, 'bottom', `${window.innerHeight - rect.top + 6}px`); }
+    else                                 { aipSet(menu, 'top', `${rect.bottom + 6}px`); }
 
     const addItem = (value, label) => {
       const selected = value === state.current;
       const item = menu.createDiv();
-      item.style.display        = 'flex';
-      item.style.alignItems     = 'center';
-      item.style.justifyContent = 'space-between';
-      item.style.gap            = '8px';
-      item.style.padding        = '8px 10px';
-      item.style.borderRadius   = '5px';
-      item.style.cursor         = 'pointer';
-      item.style.fontSize       = '13px';
-      item.style.color          = selected ? 'var(--text-accent)' : 'var(--text-normal)';
-      item.style.fontWeight     = selected ? '600' : '400';
-      item.style.transition     = 'background 0.1s';
+      item.addClass('aip-se16be720');
+      aipSet(item, 'color', selected ? 'var(--text-accent)' : 'var(--text-normal)');
+      aipSet(item, 'fontWeight', selected ? '600' : '400');
       item.createSpan({ text: label });
-      if (selected) { const ck = item.createSpan(); ck.style.display = 'flex'; setIcon(ck, 'check'); }
-      item.addEventListener('mouseenter', () => { item.style.background = 'var(--background-secondary)'; });
-      item.addEventListener('mouseleave', () => { item.style.background = 'transparent'; });
+      if (selected) { const ck = item.createSpan(); aipSet(ck, 'display', 'flex'); setIcon(ck, 'check'); }
+      item.addEventListener('mouseenter', () => { aipSet(item, 'background', 'var(--background-secondary)'); });
+      item.addEventListener('mouseleave', () => { aipSet(item, 'background', 'transparent'); });
       item.addEventListener('click', (ev) => { ev.stopPropagation(); closeMenu(); choose(value); });
     };
     addItem('', DEFAULT_LABEL);
@@ -20297,16 +22394,11 @@ createReasoningField(container, providerId, modelInput) {
 
 createShortcutField(container, label, visKey, value) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom  = '14px';
-  row.style.display       = 'flex';
-  row.style.flexDirection = 'column';
-  row.style.gap           = '6px';
+  row.addClass('aip-sbed6f02c');
 
   // ── Top line: label + visibility toggle ─────────────────────────────
   const topLine = row.createDiv();
-  topLine.style.display        = 'flex';
-  topLine.style.justifyContent = 'space-between';
-  topLine.style.alignItems     = 'center';
+  topLine.addClass('aip-sb1af387d');
 
   topLine.createEl('label', { text: label }).style.fontWeight = '600';
 
@@ -20314,40 +22406,24 @@ createShortcutField(container, label, visKey, value) {
   const isVisible = (this.plugin.settings.shortcutsVisible ?? {})[visKey] !== false;
 
   const pill = topLine.createDiv({ cls: 'ai-shortcut-vis-pill' });
-  pill.style.display         = 'flex';
-  pill.style.alignItems      = 'center';
-  pill.style.gap             = '6px';
-  pill.style.cursor          = 'pointer';
-  pill.style.userSelect      = 'none';
+  pill.addClass('aip-sf83b711b');
   pill.title                 = 'Show or hide this item in the ⌘ command menu';
 
   const pillLabel = pill.createSpan();
-  pillLabel.style.fontSize = '12px';
-  pillLabel.style.color    = 'var(--text-muted)';
+  pillLabel.addClass('aip-s51989dc4');
+  aipSet(pillLabel, 'color', 'var(--text-muted)');
 
   const track = pill.createDiv({ cls: 'ai-toggle-track' });
-  track.style.width        = '34px';
-  track.style.height       = '18px';
-  track.style.borderRadius = '9px';
-  track.style.position     = 'relative';
-  track.style.transition   = 'background 0.2s';
-  track.style.flexShrink   = '0';
+  track.addClass('aip-sdfda42c8');
 
   const thumb = track.createDiv({ cls: 'ai-toggle-thumb' });
-  thumb.style.position     = 'absolute';
-  thumb.style.top          = '2px';
-  thumb.style.width        = '14px';
-  thumb.style.height       = '14px';
-  thumb.style.borderRadius = '50%';
-  thumb.style.background   = '#fff';
-  thumb.style.transition   = 'left 0.2s';
-  thumb.style.boxShadow    = '0 1px 3px rgba(0,0,0,0.3)';
+  thumb.addClass('aip-s4391f36');
 
   const applyToggleState = (on) => {
-    track.style.background = on ? 'var(--interactive-accent)' : 'var(--background-modifier-border)';
-    thumb.style.left       = on ? '18px' : '2px';
+    aipSet(track, 'background', on ? 'var(--interactive-accent)' : 'var(--background-modifier-border)');
+    aipSet(thumb, 'left', on ? '18px' : '2px');
     pillLabel.textContent  = on ? 'Shown' : 'Hidden';
-    pillLabel.style.color  = on ? 'var(--interactive-accent)' : 'var(--text-muted)';
+    aipSet(pillLabel, 'color', on ? 'var(--interactive-accent)' : 'var(--text-muted)');
   };
 
   applyToggleState(isVisible);
@@ -20362,47 +22438,24 @@ createShortcutField(container, label, visKey, value) {
     if (typeof this.plugin.saveSettings === 'function') await this.plugin.saveSettings();
   });
 
-  // ── Bottom line: key-combo text input ────────────────────────────────
-  // 'openChatPage' has no editable shortcut (it's hardcoded in Obsidian)
-  if (visKey !== 'openChatPage') {
-    const input = row.createEl('input', {
-      type: 'text',
-      value: value,
-      placeholder: 'Example: Ctrl+Shift+N'
-    });
-    input.style.width           = '100%';
-    input.style.padding         = '10px 14px';
-    input.style.borderRadius    = '8px';
-    input.style.border          = '1px solid var(--background-modifier-border)';
-    input.style.backgroundColor = 'var(--background-primary)';
-    input.style.color           = 'var(--text-normal)';
-    input.style.fontSize        = '14px';
-    input.style.boxSizing       = 'border-box';
-
-    input.addEventListener('change', async (e) => {
-      this.plugin.settings.shortcuts[visKey] = e.target.value;
-      if (typeof this.plugin.saveSettings === 'function') await this.plugin.saveSettings();
-    });
-  } else {
-    // Read-only display for hardcoded shortcuts
-    const hint = row.createDiv({ text: 'Ctrl+Shift+O  (hardcoded)' });
-    hint.style.fontSize = '12px';
-    hint.style.color    = 'var(--text-muted)';
-    hint.style.padding  = '4px 0';
-  }
+  // ── Bottom line: the shortcut Obsidian really has for this command ─────
+  const cmdId = SHORTCUT_COMMANDS[visKey];
+  const real = cmdId ? this.plugin.commandHotkeyLabel(cmdId) : '';
+  const line = row.createDiv({ text: cmdId ? (real ? `Shortcut: ${real}` : 'No shortcut set') : 'Open from the ⌘ menu (no shortcut)' });
+  line.addClass('aip-sa40129ef');
+  aipSet(line, 'color', real ? 'var(--text-normal)' : 'var(--text-muted)');
 },
 
 createSliderField(container, label, key, value, min, max, step) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom = '16px';
+  row.addClass('aip-s50fbb219');
   
   const labelRow = row.createDiv({ style: 'display: flex; justify-content: space-between;' });
   labelRow.createEl('label', { text: label });
   // Display integers without a trailing .0 when the step is a whole number
   const displayValue = (step % 1 === 0) ? String(Math.round(value)) : String(value);
   const valueSpan = labelRow.createEl('span', { text: displayValue, cls: 'ai-slider-value' });
-  valueSpan.style.fontWeight = '600';
-  valueSpan.style.color = 'var(--interactive-accent)';
+  valueSpan.addClass('aip-s8a80878f');
   
   const slider = row.createEl('input', {
     type: 'range',
@@ -20413,10 +22466,7 @@ createSliderField(container, label, key, value, min, max, step) {
       step: step
     }
   });
-  slider.style.width = '100%';
-  slider.style.height = '6px';
-  slider.style.borderRadius = '3px';
-  slider.style.background = 'var(--background-modifier-border)';
+  slider.addClass('aip-s5e07b633');
   
   slider.addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
@@ -20430,41 +22480,24 @@ createSliderField(container, label, key, value, min, max, step) {
 
 createToggleButton(container, label, key, checked, quiet = false, onChange = null) {
   const row = container.createDiv({ cls: 'ai-settings-row toggle-row' });
-  row.style.display = 'flex';
-  row.style.alignItems = 'center';
-  row.style.justifyContent = 'space-between';
-  row.style.gap = '10px';
-  row.style.marginBottom = '16px';
-  row.style.cursor = 'pointer';
+  row.addClass('aip-s2a47d3d1');
 
   const labelEl = row.createEl('label', { text: label });
-  labelEl.style.cursor = 'pointer';
-  labelEl.style.flex = '1';
+  labelEl.addClass('aip-se99feaf4');
 
   const toggleTrack = row.createDiv({ cls: 'ai-toggle-track' });
-  toggleTrack.style.width = '42px';
-  toggleTrack.style.height = '22px';
-  toggleTrack.style.borderRadius = '11px';
-  toggleTrack.style.position = 'relative';
-  toggleTrack.style.transition = 'background-color 0.2s ease';
-  toggleTrack.style.flexShrink = '0';
+  toggleTrack.addClass('aip-se57cc6b');
 
   const toggleThumb = toggleTrack.createDiv({ cls: 'ai-toggle-thumb' });
-  toggleThumb.style.width = '16px';
-  toggleThumb.style.height = '16px';
-  toggleThumb.style.borderRadius = '50%';
-  toggleThumb.style.backgroundColor = 'var(--text-on-accent, #ffffff)';
-  toggleThumb.style.position = 'absolute';
-  toggleThumb.style.top = '3px';
-  toggleThumb.style.transition = 'left 0.2s ease';
+  toggleThumb.addClass('aip-sccc2e24e');
 
   const updateToggleUI = (isSwitchedOn) => {
     if (isSwitchedOn) {
-      toggleTrack.style.backgroundColor = 'var(--interactive-accent)';
-      toggleThumb.style.left = '23px';
+      aipSet(toggleTrack, 'backgroundColor', 'var(--interactive-accent)');
+      aipSet(toggleThumb, 'left', '23px');
     } else {
-      toggleTrack.style.backgroundColor = 'var(--background-modifier-border, #4a4a4a)';
-      toggleThumb.style.left = '3px';
+      aipSet(toggleTrack, 'backgroundColor', 'var(--background-modifier-border, #4a4a4a)');
+      aipSet(toggleThumb, 'left', '3px');
     }
   };
 
@@ -20494,11 +22527,7 @@ createToggleButton(container, label, key, checked, quiet = false, onChange = nul
 
 createInputPositionSelector(container) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.style.marginBottom  = '16px';
-  row.style.background    = 'var(--background-primary)';
-  row.style.display       = 'flex';
-  row.style.justifyContent = 'space-between';
-  row.style.alignItems     = 'center';
+  row.addClass('aip-sd8214a8d');
 
   // Label
   const label = row.createEl('label', { text: 'Input Field Position:' });
@@ -20507,39 +22536,23 @@ createInputPositionSelector(container) {
   const isTop = this.plugin.settings.inputPosition === 'top';
 
   const pill = row.createDiv({ cls: 'ai-shortcut-vis-pill' });
-  pill.style.display    = 'flex';
-  pill.style.alignItems = 'center';
-  pill.style.gap        = '6px';
-  pill.style.cursor     = 'pointer';
-  pill.style.userSelect = 'none';
+  pill.addClass('aip-sf83b711b');
 
   const pillLabel = pill.createSpan();
-  pillLabel.style.fontSize = '12px';
-  pillLabel.style.color    = 'var(--text-muted)';
+  pillLabel.addClass('aip-s51989dc4');
+  aipSet(pillLabel, 'color', 'var(--text-muted)');
 
   const track = pill.createDiv({ cls: 'ai-toggle-track' });
-  track.style.width        = '34px';
-  track.style.height       = '18px';
-  track.style.borderRadius = '9px';
-  track.style.position     = 'relative';
-  track.style.transition   = 'background 0.2s';
-  track.style.flexShrink   = '0';
+  track.addClass('aip-sdfda42c8');
 
   const thumb = track.createDiv({ cls: 'ai-toggle-thumb' });
-  thumb.style.position     = 'absolute';
-  thumb.style.top          = '2px';
-  thumb.style.width        = '14px';
-  thumb.style.height       = '14px';
-  thumb.style.borderRadius = '50%';
-  thumb.style.background   = '#fff';
-  thumb.style.transition   = 'left 0.2s';
-  thumb.style.boxShadow    = '0 1px 3px rgba(0,0,0,0.3)';
+  thumb.addClass('aip-s4391f36');
 
   const applyToggleState = (topActive) => {
-    track.style.background = topActive ? 'var(--interactive-accent)' : 'var(--background-modifier-border)';
-    thumb.style.left       = topActive ? '18px' : '2px';
+    aipSet(track, 'background', topActive ? 'var(--interactive-accent)' : 'var(--background-modifier-border)');
+    aipSet(thumb, 'left', topActive ? '18px' : '2px');
     pillLabel.textContent  = topActive ? 'Top' : 'Bottom';
-    pillLabel.style.color  = topActive ? 'var(--interactive-accent)' : 'var(--text-muted)';
+    aipSet(pillLabel, 'color', topActive ? 'var(--interactive-accent)' : 'var(--text-muted)');
   };
 
   applyToggleState(isTop);
@@ -20588,19 +22601,14 @@ showToggleButtonSettings(container) {
   };
 
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.style.background   = 'var(--background-secondary)';
-  section.style.borderRadius = '8px';
-  section.style.padding      = '20px';
-  section.style.marginBottom = '20px';
-  section.style.border       = '1px solid var(--background-modifier-border)';
+  section.addClass('aip-s61b5fc4e');
 
   // ── Header ──────────────────────────────────────────────────────────────
   const h3 = section.createEl('h3');
-  h3.style.display    = 'flex';
-  h3.style.alignItems = 'center';
+  h3.addClass('aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'repeat');
-  h3Icon.style.marginRight = '8px';
+  h3Icon.addClass('aip-s913ec51f');
   h3.appendChild(document.createTextNode('Toggle Button States'));
 
   // ── Per-state editor ─────────────────────────────────────────────────────
@@ -20615,37 +22623,25 @@ showToggleButtonSettings(container) {
       const isActive   = (this.plugin.settings.toggleStateIndex ?? 0) === idx;
 
       const card = statesWrap.createDiv({ cls: 'ai-toggle-state-card' });
-      card.style.border       = '1px solid var(--background-modifier-border)';
-      card.style.borderRadius = '8px';
-      card.style.padding      = '14px 16px';
-      card.style.marginBottom = '14px';
-      card.style.background   = 'var(--background-primary)';
+      card.addClass('aip-saa072acf');
 
       // ── Card header ──────────────────────────────────────────────────────
       const cardHeader = card.createDiv();
-      cardHeader.style.display        = 'flex';
-      cardHeader.style.alignItems     = 'center';
-      cardHeader.style.justifyContent = 'space-between';
-      cardHeader.style.marginBottom   = '12px';
+      cardHeader.addClass('aip-s7698c5bf');
 
       const stateTitle = cardHeader.createEl('strong', {
         text: `${ORDINALS[idx] ?? `State ${idx + 1}`} state${isOptional ? ' (optional)' : ''}`
       });
-      stateTitle.style.fontSize = '14px';
+      stateTitle.addClass('aip-sf3c136e');
 
       if (isActive) {
         const badge = cardHeader.createEl('span', { text: 'Active' });
-        badge.style.fontSize     = '11px';
-        badge.style.padding      = '2px 8px';
-        badge.style.borderRadius = '10px';
-        badge.style.background   = 'var(--interactive-accent)';
-        badge.style.color        = 'var(--text-on-accent)';
-        badge.style.fontWeight   = '600';
+        badge.addClass('aip-sd08db4ef');
       }
 
       // ── Label ────────────────────────────────────────────────────────────
       const labelRow = card.createDiv({ cls: 'ai-settings-row' });
-      labelRow.style.marginBottom = '10px';
+      labelRow.addClass('aip-s4bc976f3');
       labelRow.createEl('label', { text: 'Label (shown in notice on switch):' }).style.display = 'block';
       const labelInput = labelRow.createEl('input', {
         type: 'text', value: state.label ?? '',
@@ -20660,7 +22656,7 @@ showToggleButtonSettings(container) {
 
       // ── Provider selector ─────────────────────────────────────────────────
       const provRow = card.createDiv({ cls: 'ai-settings-row' });
-      provRow.style.marginBottom = '10px';
+      provRow.addClass('aip-s4bc976f3');
       provRow.createEl('label', { text: 'Provider to activate:' }).style.display = 'block';
       const provSelect = provRow.createEl('select');
       Object.assign(provSelect.style, inputStyle);
@@ -20675,13 +22671,12 @@ showToggleButtonSettings(container) {
 
       // ── Lucide icon name ──────────────────────────────────────────────────
       const iconRow = card.createDiv({ cls: 'ai-settings-row' });
-      iconRow.style.marginBottom = '4px';
+      iconRow.addClass('aip-s9370faba');
       const iconLabel = iconRow.createEl('label');
-      iconLabel.style.display = 'block';
+      iconLabel.addClass('aip-s306f7259');
       iconLabel.appendChild(document.createTextNode('Button icon '));
       const iconLink = iconLabel.createEl('a', { text: '(browse Lucide icons ↗)', href: 'https://lucide.dev/icons' });
-      iconLink.style.fontSize = '12px';
-      iconLink.style.color    = 'var(--text-accent)';
+      iconLink.addClass('aip-saf5cb59c');
       const iconInput = iconRow.createEl('input', {
         type: 'text', value: state.obsidianIcon ?? '',
         placeholder: 'e.g. monitor-speaker, server, cpu, sparkles, brain …'
@@ -20690,18 +22685,11 @@ showToggleButtonSettings(container) {
 
       // Live icon preview
       const previewWrap = iconRow.createDiv();
-      previewWrap.style.display    = 'flex';
-      previewWrap.style.alignItems = 'center';
-      previewWrap.style.gap        = '6px';
-      previewWrap.style.marginTop  = '6px';
+      previewWrap.addClass('aip-s112521d3');
       const previewLabel = previewWrap.createEl('span', { text: 'Preview:' });
-      previewLabel.style.fontSize = '12px';
-      previewLabel.style.color    = 'var(--text-muted)';
+      previewLabel.addClass('aip-s7fca1955');
       const previewIcon = previewWrap.createDiv();
-      previewIcon.style.width      = '18px';
-      previewIcon.style.height     = '18px';
-      previewIcon.style.display    = 'flex';
-      previewIcon.style.alignItems = 'center';
+      previewIcon.addClass('aip-sf0725348');
       const refreshPreview = (name) => {
         previewIcon.empty();
         try { setIcon(previewIcon, name || 'cpu'); } catch { /* unknown icon — ignore */ }
@@ -20716,18 +22704,11 @@ showToggleButtonSettings(container) {
       // ── Remove button (optional states 2–4 only) ──────────────────────────
       if (isOptional) {
         const removeBtnWrap = card.createDiv();
-        removeBtnWrap.style.marginTop  = '12px';
-        removeBtnWrap.style.textAlign  = 'right';
+        removeBtnWrap.addClass('aip-sbaf8d6b1');
         const removeBtn = removeBtnWrap.createEl('button', {
           text: `✕ Remove ${ORDINALS[idx]?.toLowerCase() ?? `state ${idx + 1}`} state`
         });
-        removeBtn.style.padding      = '6px 14px';
-        removeBtn.style.borderRadius = '6px';
-        removeBtn.style.border       = '1px solid var(--text-error)';
-        removeBtn.style.background   = 'rgba(var(--background-modifier-error-rgb),0.1)';
-        removeBtn.style.color        = 'var(--text-error)';
-        removeBtn.style.cursor       = 'pointer';
-        removeBtn.style.fontSize     = '13px';
+        removeBtn.addClass('aip-s22beabc3');
         removeBtn.addEventListener('click', async () => {
           this.plugin.settings.toggleStates.splice(idx, 1);
           // If the active state was at or beyond this index, clamp to 0
@@ -20743,18 +22724,10 @@ showToggleButtonSettings(container) {
     // ── Add state button (shown while fewer than 5 states exist) ────────────
     if (states.length < 5) {
       const addWrap = statesWrap.createDiv();
-      addWrap.style.textAlign = 'center';
-      addWrap.style.marginTop = '4px';
+      addWrap.addClass('aip-s96b20dad');
       const nextOrdinal = ORDINALS[states.length]?.split(' ')[1]?.toLowerCase() ?? `${states.length + 1}th`;
       const addBtn = addWrap.createEl('button', { text: `+ Add ${nextOrdinal} state` });
-      addBtn.style.padding      = '8px 20px';
-      addBtn.style.borderRadius = '8px';
-      addBtn.style.border       = '1px solid var(--interactive-accent)';
-      addBtn.style.background   = 'transparent';
-      addBtn.style.color        = 'var(--interactive-accent)';
-      addBtn.style.cursor       = 'pointer';
-      addBtn.style.fontSize     = '14px';
-      addBtn.style.fontWeight   = '600';
+      addBtn.addClass('aip-s92c98253');
       addBtn.addEventListener('click', async () => {
         this.plugin.settings.toggleStates.push({
           label: 'Custom', providerKey: 'openai', obsidianIcon: 'cpu'
@@ -20779,18 +22752,17 @@ class SettingsModal extends Modal {
 
   onOpen() {
     if (window.matchMedia('(orientation: landscape)').matches) {
-      this.modalEl.style.width = '50%';
+      aipSet(this.modalEl, 'width', '50%');
     }
     const { contentEl } = this;
     contentEl.empty();
-    contentEl.style.minWidth = '100%';
-    contentEl.style.maxWidth = '100%';
+    aipSet(contentEl, 'minWidth', '100%');
+    aipSet(contentEl, 'maxWidth', '100%');
     const h2 = contentEl.createEl('h2');
-    h2.style.display = 'flex';
-    h2.style.alignItems = 'center';
+    h2.addClass('aip-s61841f17');
     const h2Icon = h2.createSpan();
     setIcon(h2Icon, 'settings');
-    h2Icon.style.marginRight = '8px';
+    h2Icon.addClass('aip-s913ec51f');
     h2.appendChild(document.createTextNode('AI Assistant Settings'));
     this.buildSettingsUI(contentEl, { scrollable: true });
   }
@@ -21153,12 +23125,12 @@ class AICodeBlockProcessor {
    */
   _applyDisplayMode(el, displayValue) {
     if (!displayValue || displayValue === 'auto') {
-      el.style.overflowY = 'visible';
+      aipSet(el, 'overflowY', 'visible');
       return;
     }
-    el.style.maxHeight = displayValue;
-    el.style.overflowY = 'auto';
-    el.style.boxShadow = 'inset 0 -8px 8px -8px rgba(0,0,0,0.08)';
+    aipSet(el, 'maxHeight', displayValue);
+    aipSet(el, 'overflowY', 'auto');
+    aipSet(el, 'boxShadow', 'inset 0 -8px 8px -8px rgba(0,0,0,0.08)');
   }
 
   parseIOConfig(envString) {
@@ -21338,12 +23310,12 @@ class AICodeBlockProcessor {
   renderSimpleEnvironment(block) {
     const { container, config } = block;
 
-    container.style.display = 'flex';
-    container.style.flexDirection = 'column';
-    container.style.gap = '8px';
-    container.style.padding = '0';
-    container.style.margin = '8px 0';
-    container.style.background = 'transparent';
+    aipSet(container, 'display', 'flex');
+    aipSet(container, 'flexDirection', 'column');
+    aipSet(container, 'gap', '8px');
+    aipSet(container, 'padding', '0');
+    aipSet(container, 'margin', '8px 0');
+    aipSet(container, 'background', 'transparent');
 
     const multiTurn = config.repeating !== '1';
     const isFlow = multiTurn && config.moving === 'Flow';
@@ -21356,8 +23328,7 @@ class AICodeBlockProcessor {
       this.renderSimpleInput(block);
 
       const line = container.createDiv({ cls: 'ai-simple-separator' });
-      line.style.borderTop = '1px solid var(--background-modifier-border)';
-      line.style.margin = '4px 0';
+      line.addClass('aip-sefb0bb8e');
 
       this.renderFlowTranscript(block, (ask) => this.handleSimpleInput(block, ask));
       return;
@@ -21366,8 +23337,7 @@ class AICodeBlockProcessor {
     this.renderSimpleInput(block);
 
     const line = container.createDiv({ cls: 'ai-simple-separator' });
-    line.style.borderTop = '1px solid var(--background-modifier-border)';
-    line.style.margin = '4px 0';
+    line.addClass('aip-sefb0bb8e');
 
     this.renderSimpleResponse(block);
   }
@@ -21378,8 +23348,7 @@ class AICodeBlockProcessor {
     const isFlow = multiTurn && config.moving === 'Flow';
 
     const inputContainer = container.createDiv({ cls: 'ai-simple-input-wrapper' });
-    inputContainer.style.position = 'relative';
-    inputContainer.style.width = '100%';
+    inputContainer.addClass('aip-sa8663b42');
 
     const input = inputContainer.createEl('textarea', {
       cls: 'ai-simple-input',
@@ -21389,26 +23358,18 @@ class AICodeBlockProcessor {
       }
     });
 
-    input.style.width = '100%';
+    input.addClass('aip-s913dd9e8');
     enableSmartInputDirection(input);
-    input.style.padding = '20px';
-    input.style.paddingRight = '80px';
-    input.style.borderRadius = '8px';
-    input.style.border = '1px solid var(--background-modifier-border)';
-    input.style.background = 'var(--background-secondary)';
-    input.style.color = 'var(--text-normal)';
-    input.style.fontSize = '14px';
-    input.style.resize = 'none';
-    input.style.boxSizing = 'border-box';
+    input.addClass('aip-s419113cc');
     input.disabled = isLoading;
-    if (isLoading) input.style.opacity = '0.6';
+    if (isLoading) aipSet(input, 'opacity', '0.6');
 
     // Navigation arrows — only in Arrows mode. Flow mode has no separate
     // "current turn" to navigate to; it always composes the next one.
     if (multiTurn && config.moving === 'Arrows') {
       const { prevBtn, nextBtn } = this._createArrowButtons(block, inputContainer);
-      prevBtn.style.left = '8px';
-      nextBtn.style.right = '48px';
+      aipSet(prevBtn, 'left', '8px');
+      aipSet(nextBtn, 'right', '48px');
     }
 
     const sendBtn = inputContainer.createEl('button', {
@@ -21416,29 +23377,13 @@ class AICodeBlockProcessor {
       cls: 'ai-send-btn',
       attr: { title: 'Send (Shift+Enter)' }
     });
-    sendBtn.style.position = 'absolute';
-    sendBtn.style.right = '12px';
-    sendBtn.style.bottom = '24px';
-    sendBtn.style.width = '32px';
-    sendBtn.style.height = '32px';
-    sendBtn.style.borderRadius = '50%';
-    sendBtn.style.border = 'none';
-    sendBtn.style.background = 'var(--interactive-accent)';
-    sendBtn.style.color = 'var(--text-on-accent)';
-    sendBtn.style.cursor = isLoading ? 'default' : 'pointer';
-    sendBtn.style.display = 'flex';
-    sendBtn.style.alignItems = 'center';
-    sendBtn.style.justifyContent = 'center';
-    sendBtn.style.fontSize = '18px';
-    sendBtn.style.padding = '0';
-    sendBtn.style.zIndex = '2';
-    sendBtn.style.boxShadow = '0 2px 4px rgba(0,0,0,0.2)';
-    sendBtn.style.transition = 'transform 0.2s';
+    sendBtn.addClass('aip-s8aff47e4');
+    aipSet(sendBtn, 'cursor', isLoading ? 'default' : 'pointer');
     sendBtn.disabled = isLoading;
-    sendBtn.style.opacity = isLoading ? '0.5' : '1';
+    aipSet(sendBtn, 'opacity', isLoading ? '0.5' : '1');
 
-    sendBtn.addEventListener('mouseenter', () => { if (!sendBtn.disabled) sendBtn.style.transform = 'scale(1.1)'; });
-    sendBtn.addEventListener('mouseleave', () => { sendBtn.style.transform = 'scale(1)'; });
+    sendBtn.addEventListener('mouseenter', () => { if (!sendBtn.disabled) aipSet(sendBtn, 'transform', 'scale(1.1)'); });
+    sendBtn.addEventListener('mouseleave', () => { aipSet(sendBtn, 'transform', 'scale(1)'); });
 
     // Flow mode always starts from an empty box — the last thing you typed
     // has already moved into the transcript above by the time this renders.
@@ -21462,14 +23407,7 @@ class AICodeBlockProcessor {
     const { container, config, currentLoop, cache } = block;
 
     const responseContainer = container.createDiv({ cls: 'ai-simple-response' });
-    responseContainer.style.padding      = '12px';
-    responseContainer.style.background   = 'var(--background-secondary)';
-    responseContainer.style.borderRadius = '8px';
-    responseContainer.style.minHeight    = '60px';
-    responseContainer.style.border       = '1px solid var(--background-modifier-border)';
-    responseContainer.style.fontSize     = '14px';
-    responseContainer.style.lineHeight   = '1.6';
-    responseContainer.style.position     = 'relative';
+    responseContainer.addClass('aip-sef2e4672');
     this._applyDisplayMode(responseContainer, config.display);
 
     let responseText = '';
@@ -21510,32 +23448,15 @@ class AICodeBlockProcessor {
     const entries = this._entriesList(block);
 
     const transcript = container.createDiv({ cls: 'ai-flow-transcript' });
-    transcript.style.display = 'flex';
-    transcript.style.flexDirection = 'column';
-    transcript.style.gap = '14px';
-    transcript.style.padding = '14px';
-    transcript.style.background = 'var(--background-secondary)';
-    transcript.style.borderRadius = '10px';
-    transcript.style.border = '1px solid var(--background-modifier-border)';
-    transcript.style.position = 'relative';
+    transcript.addClass('aip-s9b144211');
     this._applyDisplayMode(transcript, config.display);
 
     const addTurn = (ask) => {
       const turn = transcript.createDiv({ cls: 'ai-flow-turn' });
-      turn.style.display = 'flex';
-      turn.style.flexDirection = 'column';
-      turn.style.gap = '6px';
-      turn.style.paddingBottom = '10px';
-      turn.style.borderBottom = '1px solid var(--background-modifier-border)';
+      turn.addClass('aip-s3e63e27');
 
       const qText = turn.createDiv({ cls: 'ai-flow-question' });
-      qText.style.backgroundColor = 'var(--interactive-normal)';
-      qText.style.maxWidth = '50%';
-      qText.style.fontSize = '13px';
-      qText.style.padding = '8px 12px';
-      qText.style.borderRadius = '14px';
-      qText.style.wordBreak = 'break-word';
-      qText.style.whiteSpace = 'pre-wrap';
+      qText.addClass('aip-s138a78d6');
       qText.textContent = ask || '';
 
       return turn;
@@ -21544,17 +23465,14 @@ class AICodeBlockProcessor {
     if (entries.length === 0 && !block._pendingFlow) {
       const empty = transcript.createDiv({ cls: 'ai-flow-empty' });
       empty.textContent = 'Ask a question to get started.';
-      empty.style.color = 'var(--text-muted)';
-      empty.style.fontStyle = 'italic';
-      empty.style.fontSize = '13px';
+      empty.addClass('aip-s63f2e16');
     }
 
     entries.forEach(entry => {
       const turn = addTurn(entry.ask);
       if (entry.res) {
         const aRow = turn.createDiv({ cls: 'ai-flow-answer-row' });
-        aRow.style.fontSize = '14px';
-        aRow.style.lineHeight = '1.6';
+        aRow.addClass('aip-s508dc65e');
         MarkdownRenderer.render(this.plugin.app, entry.res, aRow, block.ctx?.sourcePath || '', this.plugin);
         applyAutoTextDirection(aRow, entry.res);
       }
@@ -21566,26 +23484,17 @@ class AICodeBlockProcessor {
       const turn = addTurn(block._pendingFlow.ask);
       if (block.isLoading) {
         const thinking = turn.createDiv({ cls: 'ai-flow-thinking' });
-        thinking.style.color = 'var(--text-muted)';
-        thinking.style.fontSize = '13px';
+        thinking.addClass('aip-sf6740a4a');
         thinking.innerHTML = '⏳ Thinking' + threeDots();
       } else if (block._pendingFlow.error) {
         const errRow = turn.createDiv({ cls: 'ai-flow-error-row' });
-        errRow.style.display = 'flex';
-        errRow.style.alignItems = 'center';
-        errRow.style.gap = '8px';
+        errRow.addClass('aip-sfca017c');
 
         const errText = errRow.createSpan({ text: `⨉ ${block._pendingFlow.error}` });
-        errText.style.color = 'var(--text-error)';
-        errText.style.fontSize = '12px';
+        errText.addClass('aip-s3e66e5f0');
 
         const retryBtn = errRow.createEl('button', { text: 'Retry' });
-        retryBtn.style.fontSize = '11px';
-        retryBtn.style.padding = '2px 8px';
-        retryBtn.style.borderRadius = '4px';
-        retryBtn.style.border = '1px solid var(--background-modifier-border)';
-        retryBtn.style.background = 'var(--background-primary)';
-        retryBtn.style.cursor = 'pointer';
+        retryBtn.addClass('aip-sb43b4ae1');
         retryBtn.addEventListener('click', () => {
           const ask = block._pendingFlow?.ask;
           block._pendingFlow = null;
@@ -21605,12 +23514,12 @@ class AICodeBlockProcessor {
   renderSeparateIOEnvironment(block) {
     const { container, config } = block;
 
-    container.style.display = 'flex';
-    container.style.flexDirection = 'column';
-    container.style.gap = '8px';
-    container.style.padding = '0';
-    container.style.margin = '8px 0';
-    container.style.background = 'transparent';
+    aipSet(container, 'display', 'flex');
+    aipSet(container, 'flexDirection', 'column');
+    aipSet(container, 'gap', '8px');
+    aipSet(container, 'padding', '0');
+    aipSet(container, 'margin', '8px 0');
+    aipSet(container, 'background', 'transparent');
 
     const ioConfig = this.parseIOConfig(config.environment);
 
@@ -21625,8 +23534,7 @@ class AICodeBlockProcessor {
     const { container, config, cache, isLoading } = block;
 
     const inputContainer = container.createDiv({ cls: 'ai-separate-input' });
-    inputContainer.style.position = 'relative';
-    inputContainer.style.width = '100%';
+    inputContainer.addClass('aip-sa8663b42');
 
     const input = inputContainer.createEl('textarea', {
       cls: 'ai-separate-input-field',
@@ -21636,19 +23544,11 @@ class AICodeBlockProcessor {
       }
     });
 
-    input.style.width = '100%';
+    input.addClass('aip-s913dd9e8');
     enableSmartInputDirection(input);
-    input.style.padding = '12px';
-    input.style.paddingRight = '48px';
-    input.style.borderRadius = '8px';
-    input.style.border = '1px solid var(--background-modifier-border)';
-    input.style.background = 'var(--background-secondary)';
-    input.style.color = 'var(--text-normal)';
-    input.style.fontSize = '14px';
-    input.style.resize = 'vertical';
-    input.style.boxSizing = 'border-box';
+    input.addClass('aip-s7e130c11');
     input.disabled = isLoading;
-    if (isLoading) input.style.opacity = '0.6';
+    if (isLoading) aipSet(input, 'opacity', '0.6');
 
     if (cache[ioId]?.ask) {
       input.value = cache[ioId].ask;
@@ -21659,25 +23559,10 @@ class AICodeBlockProcessor {
       cls: 'ai-send-btn',
       attr: { title: 'Send (Shift+Enter)' }
     });
-    sendBtn.style.position = 'absolute';
-    sendBtn.style.right = '12px';
-    sendBtn.style.bottom = '30%';
-    sendBtn.style.width = '32px';
-    sendBtn.style.height = '32px';
-    sendBtn.style.borderRadius = '50%';
-    sendBtn.style.border = 'none';
-    sendBtn.style.background = 'var(--interactive-accent)';
-    sendBtn.style.color = 'var(--text-on-accent)';
-    sendBtn.style.cursor = isLoading ? 'default' : 'pointer';
-    sendBtn.style.display = 'flex';
-    sendBtn.style.alignItems = 'center';
-    sendBtn.style.justifyContent = 'center';
-    sendBtn.style.fontSize = '18px';
-    sendBtn.style.padding = '0';
-    sendBtn.style.zIndex = '2';
-    sendBtn.style.boxShadow = '0 2px 4px rgba(0,0,0,0.2)';
+    sendBtn.addClass('aip-s5b1236a3');
+    aipSet(sendBtn, 'cursor', isLoading ? 'default' : 'pointer');
     sendBtn.disabled = isLoading;
-    sendBtn.style.opacity = isLoading ? '0.5' : '1';
+    aipSet(sendBtn, 'opacity', isLoading ? '0.5' : '1');
 
     sendBtn.addEventListener('click', () => this.handleSeparateInput(block, ioId, input.value));
     input.addEventListener('keydown', (e) => {
@@ -21689,10 +23574,7 @@ class AICodeBlockProcessor {
 
     if (isLoading) {
       const loadingDiv = inputContainer.createDiv({ cls: 'ai-loading' });
-      loadingDiv.style.padding = '4px 2px 0';
-      loadingDiv.style.textAlign = 'left';
-      loadingDiv.style.color = 'var(--text-muted)';
-      loadingDiv.style.fontSize = '12px';
+      loadingDiv.addClass('aip-s6482204c');
       loadingDiv.innerHTML = '⏳ Thinking' + threeDots();
     }
   }
@@ -21701,17 +23583,10 @@ class AICodeBlockProcessor {
     const { container, config, cache } = block;
 
     const outputContainer = container.createDiv({ cls: 'ai-separate-output' });
-    outputContainer.style.width = '100%';
+    outputContainer.addClass('aip-s913dd9e8');
 
     const responseDiv = outputContainer.createDiv({ cls: 'ai-separate-response' });
-    responseDiv.style.padding      = '12px';
-    responseDiv.style.background   = 'var(--background-secondary)';
-    responseDiv.style.borderRadius = '8px';
-    responseDiv.style.minHeight    = '60px';
-    responseDiv.style.border       = '1px solid var(--background-modifier-border)';
-    responseDiv.style.fontSize     = '14px';
-    responseDiv.style.lineHeight   = '1.6';
-    responseDiv.style.position     = 'relative';
+    responseDiv.addClass('aip-sef2e4672');
     this._applyDisplayMode(responseDiv, config.display);
 
     if (cache[ioId]?.res) {
@@ -21751,14 +23626,14 @@ class AICodeBlockProcessor {
   renderFullEnvironment(block) {
     const { container, config } = block;
 
-    container.style.display = 'flex';
-    container.style.flexDirection = 'column';
-    container.style.gap = '12px';
-    container.style.padding = '16px';
+    aipSet(container, 'display', 'flex');
+    aipSet(container, 'flexDirection', 'column');
+    aipSet(container, 'gap', '12px');
+    aipSet(container, 'padding', '16px');
     container.style.border = '1px solid var(--background-modifier-border)';
-    container.style.borderRadius = '8px';
-    container.style.background = 'var(--background-primary)';
-    container.style.margin = '8px 0';
+    aipSet(container, 'borderRadius', '8px');
+    aipSet(container, 'background', 'var(--background-primary)');
+    aipSet(container, 'margin', '8px 0');
 
     const multiTurn = config.repeating !== '1';
     const isFlow = multiTurn && config.moving === 'Flow';
@@ -21783,30 +23658,24 @@ class AICodeBlockProcessor {
     const { min, max } = this._navBounds(block);
 
     const navBar = container.createDiv({ cls: 'ai-nav-bar' });
-    navBar.style.display = 'flex';
-    navBar.style.justifyContent = 'space-between';
-    navBar.style.alignItems = 'center';
-    navBar.style.padding = '8px';
-    navBar.style.background = 'var(--background-secondary)';
-    navBar.style.borderRadius = '6px';
-    navBar.style.marginBottom = '8px';
+    navBar.addClass('aip-sf2ec1dba');
 
     const prevBtn = navBar.createEl('button', { text: '← Previous' });
     const counter = navBar.createSpan({ text: `Turn ${currentLoop} / ${max}` });
     const nextBtn = navBar.createEl('button', { text: 'Next →' });
 
     [prevBtn, nextBtn].forEach(btn => {
-      btn.style.padding = '4px 12px';
-      btn.style.borderRadius = '4px';
+      aipSet(btn, 'padding', '4px 12px');
+      aipSet(btn, 'borderRadius', '4px');
       btn.style.border = '1px solid var(--background-modifier-border)';
-      btn.style.background = 'var(--background-primary)';
-      btn.style.cursor = 'pointer';
+      aipSet(btn, 'background', 'var(--background-primary)');
+      aipSet(btn, 'cursor', 'pointer');
     });
 
     prevBtn.disabled = currentLoop <= min;
     nextBtn.disabled = currentLoop >= max;
-    prevBtn.style.opacity = prevBtn.disabled ? '0.4' : '1';
-    nextBtn.style.opacity = nextBtn.disabled ? '0.4' : '1';
+    aipSet(prevBtn, 'opacity', prevBtn.disabled ? '0.4' : '1');
+    aipSet(nextBtn, 'opacity', nextBtn.disabled ? '0.4' : '1');
 
     prevBtn.addEventListener('click', () => this._goToLoop(block, block.currentLoop - 1));
     nextBtn.addEventListener('click', () => this._goToLoop(block, block.currentLoop + 1));
@@ -21819,23 +23688,7 @@ class AICodeBlockProcessor {
 
     const makeBtn = (text, title, cls) => {
       const btn = parentEl.createEl('button', { text, cls: `ai-nav-arrow ${cls}`, attr: { title } });
-      btn.style.position = 'absolute';
-      btn.style.top = '45%';
-      btn.style.transform = 'translateY(-50%)';
-      btn.style.width = '28px';
-      btn.style.height = '28px';
-      btn.style.borderRadius = '50%';
-      btn.style.border = '1px solid var(--background-modifier-border)';
-      btn.style.background = 'var(--background-primary)';
-      btn.style.color = 'var(--text-normal)';
-      btn.style.cursor = 'pointer';
-      btn.style.display = 'flex';
-      btn.style.alignItems = 'center';
-      btn.style.justifyContent = 'center';
-      btn.style.fontSize = '16px';
-      btn.style.padding = '0';
-      btn.style.zIndex = '2';
-      btn.style.boxShadow = '0 2px 4px rgba(0,0,0,0.1)';
+      btn.addClass('aip-s44fee0c6');
       return btn;
     };
 
@@ -21844,18 +23697,18 @@ class AICodeBlockProcessor {
 
     prevBtn.disabled = currentLoop <= min;
     nextBtn.disabled = currentLoop >= max;
-    prevBtn.style.opacity = prevBtn.disabled ? '0.3' : '1';
-    nextBtn.style.opacity = nextBtn.disabled ? '0.3' : '1';
+    aipSet(prevBtn, 'opacity', prevBtn.disabled ? '0.3' : '1');
+    aipSet(nextBtn, 'opacity', nextBtn.disabled ? '0.3' : '1');
 
     prevBtn.addEventListener('click', () => this._goToLoop(block, block.currentLoop - 1));
     nextBtn.addEventListener('click', () => this._goToLoop(block, block.currentLoop + 1));
 
     [prevBtn, nextBtn].forEach(btn => {
       btn.addEventListener('mouseenter', () => {
-        if (!btn.disabled) { btn.style.background = 'var(--interactive-accent)'; btn.style.color = 'var(--text-on-accent)'; }
+        if (!btn.disabled) { aipSet(btn, 'background', 'var(--interactive-accent)'); aipSet(btn, 'color', 'var(--text-on-accent)'); }
       });
       btn.addEventListener('mouseleave', () => {
-        if (!btn.disabled) { btn.style.background = 'var(--background-primary)'; btn.style.color = 'var(--text-normal)'; }
+        if (!btn.disabled) { aipSet(btn, 'background', 'var(--background-primary)'); aipSet(btn, 'color', 'var(--text-normal)'); }
       });
     });
 
@@ -21870,8 +23723,7 @@ class AICodeBlockProcessor {
     const inputContainer = container.createDiv({ cls: 'ai-full-input' });
 
     const label = inputContainer.createEl('div', { text: `Ask ${currentLoop}:`, cls: 'ai-input-label' });
-    label.style.fontWeight = '600';
-    label.style.marginBottom = '4px';
+    label.addClass('aip-seb77a873');
 
     const input = inputContainer.createEl('textarea', {
       cls: 'ai-codeblock-input',
@@ -21881,16 +23733,9 @@ class AICodeBlockProcessor {
       }
     });
 
-    input.style.width = '100%';
-    input.style.padding = '12px';
-    input.style.borderRadius = '8px';
-    input.style.border = '1px solid var(--background-modifier-border)';
-    input.style.background = 'var(--background-secondary)';
-    input.style.color = 'var(--text-normal)';
-    input.style.fontSize = '14px';
-    input.style.resize = 'vertical';
+    input.addClass('aip-sc59069de');
     input.disabled = isLoading;
-    if (isLoading) input.style.opacity = '0.6';
+    if (isLoading) aipSet(input, 'opacity', '0.6');
     enableSmartInputDirection(input);
 
     // Flow mode always starts from an empty box — the question that was
@@ -21904,15 +23749,10 @@ class AICodeBlockProcessor {
 
     const sendBtn = inputContainer.createEl('button', { cls: 'ai-codeblock-send' });
     if (isLoading) sendBtn.innerHTML = 'Sending' + threeDots(); else sendBtn.textContent = 'Send';
-    sendBtn.style.marginTop = '8px';
-    sendBtn.style.padding = '8px 16px';
-    sendBtn.style.borderRadius = '6px';
-    sendBtn.style.background = 'var(--interactive-accent)';
-    sendBtn.style.color = 'var(--text-on-accent)';
-    sendBtn.style.border = 'none';
-    sendBtn.style.cursor = isLoading ? 'default' : 'pointer';
+    sendBtn.addClass('aip-s291edcee');
+    aipSet(sendBtn, 'cursor', isLoading ? 'default' : 'pointer');
     sendBtn.disabled = isLoading;
-    sendBtn.style.opacity = isLoading ? '0.6' : '1';
+    aipSet(sendBtn, 'opacity', isLoading ? '0.6' : '1');
 
     sendBtn.addEventListener('click', () => this.handleFullInput(block, input.value));
     input.addEventListener('keydown', (e) => {
@@ -21927,20 +23767,14 @@ class AICodeBlockProcessor {
     const { container, config, currentLoop, cache } = block;
 
     const responseContainer = container.createDiv({ cls: 'ai-full-response' });
-    responseContainer.style.padding      = '16px';
-    responseContainer.style.background   = 'var(--background-secondary)';
-    responseContainer.style.borderRadius = '8px';
-    responseContainer.style.minHeight    = '100px';
-    responseContainer.style.position     = 'relative';
+    responseContainer.addClass('aip-sd295914');
     this._applyDisplayMode(responseContainer, config.display);
 
     const label = responseContainer.createEl('div', { text: `Response ${currentLoop}:`, cls: 'ai-response-label' });
-    label.style.fontWeight = '600';
-    label.style.marginBottom = '8px';
+    label.addClass('aip-se808d797');
 
     const contentDiv = responseContainer.createDiv({ cls: 'ai-response-content' });
-    contentDiv.style.fontSize = '14px';
-    contentDiv.style.lineHeight = '1.6';
+    contentDiv.addClass('aip-s508dc65e');
 
     let responseText = '';
     {
@@ -21975,20 +23809,20 @@ class AICodeBlockProcessor {
    * somewhere else entirely.
    */
   _appendCodeblockCopyBtn(container, text) {
-    if (!container.style.position) {
-      container.style.position = 'relative';
+    if (!aipGet(container, 'position')) {
+      aipSet(container, 'position', 'relative');
     }
 
     const stickyBar = document.createElement('div');
     stickyBar.className            = 'ai-codeblock-sticky-bar';
-    stickyBar.style.position       = 'sticky';
-    stickyBar.style.top            = '0px';
-    stickyBar.style.height         = '0px';
-    stickyBar.style.overflow       = 'visible';
-    stickyBar.style.zIndex         = '10';
-    stickyBar.style.display        = 'flex';
-    stickyBar.style.justifyContent = 'flex-end';
-    stickyBar.style.pointerEvents  = 'none';
+    aipSet(stickyBar, 'position', 'sticky');
+    aipSet(stickyBar, 'top', '0px');
+    aipSet(stickyBar, 'height', '0px');
+    aipSet(stickyBar, 'overflow', 'visible');
+    aipSet(stickyBar, 'zIndex', '10');
+    aipSet(stickyBar, 'display', 'flex');
+    aipSet(stickyBar, 'justifyContent', 'flex-end');
+    aipSet(stickyBar, 'pointerEvents', 'none');
     container.prepend(stickyBar);
 
     const btn = document.createElement('button');
@@ -21996,26 +23830,26 @@ class AICodeBlockProcessor {
     btn.title     = 'Copy response';
     stickyBar.appendChild(btn);
 
-    btn.style.opacity       = '0';
-    btn.style.pointerEvents = 'none';
-    btn.style.transition    = 'opacity 0.15s';
-    btn.style.marginTop     = '4px';
-    btn.style.marginRight   = '4px';
-    btn.style.padding       = '3px 8px';
-    btn.style.borderRadius  = '4px';
+    aipSet(btn, 'opacity', '0');
+    aipSet(btn, 'pointerEvents', 'none');
+    aipSet(btn, 'transition', 'opacity 0.15s');
+    aipSet(btn, 'marginTop', '4px');
+    aipSet(btn, 'marginRight', '4px');
+    aipSet(btn, 'padding', '3px 8px');
+    aipSet(btn, 'borderRadius', '4px');
     btn.style.border        = '1px solid var(--background-modifier-border)';
-    btn.style.background    = 'var(--background-primary)';
-    btn.style.color         = 'var(--text-muted)';
-    btn.style.cursor        = 'pointer';
-    btn.style.fontSize      = '11px';
-    btn.style.display       = 'flex';
-    btn.style.alignItems    = 'center';
-    btn.style.gap           = '4px';
+    aipSet(btn, 'background', 'var(--background-primary)');
+    aipSet(btn, 'color', 'var(--text-muted)');
+    aipSet(btn, 'cursor', 'pointer');
+    aipSet(btn, 'fontSize', '11px');
+    aipSet(btn, 'display', 'flex');
+    aipSet(btn, 'alignItems', 'center');
+    aipSet(btn, 'gap', '4px');
 
     const icon = document.createElement('span');
     btn.appendChild(icon);
     setIcon(icon, 'copy');
-    icon.style.display = 'flex';
+    icon.addClass('aip-sbe47ec81');
 
     const label = document.createElement('span');
     label.textContent = 'Copy';
@@ -22024,12 +23858,12 @@ class AICodeBlockProcessor {
     const AUTO_HIDE_MS = 2200;
     let hideTimer = null;
     const reveal = () => {
-      btn.style.opacity = '1';
-      btn.style.pointerEvents = 'auto';
+      aipSet(btn, 'opacity', '1');
+      aipSet(btn, 'pointerEvents', 'auto');
       if (hideTimer) clearTimeout(hideTimer);
       hideTimer = setTimeout(() => {
-        btn.style.opacity = '0';
-        btn.style.pointerEvents = 'none';
+        aipSet(btn, 'opacity', '0');
+        aipSet(btn, 'pointerEvents', 'none');
         hideTimer = null;
       }, AUTO_HIDE_MS);
     };
@@ -22045,10 +23879,10 @@ class AICodeBlockProcessor {
       navigator.clipboard.writeText(text).then(() => {
         const prevLabel = label.textContent;
         label.textContent = 'Copied!';
-        btn.style.color = 'var(--interactive-accent)';
+        aipSet(btn, 'color', 'var(--interactive-accent)');
         setTimeout(() => {
           label.textContent = prevLabel;
-          btn.style.color = 'var(--text-muted)';
+          aipSet(btn, 'color', 'var(--text-muted)');
         }, 1200);
       }).catch(() => new Notice('⨉ Could not copy to clipboard'));
     });
@@ -22209,13 +24043,7 @@ class AICodeBlockProcessor {
       this.renderBlock(block.id);
 
       const errorDiv = block.container.createDiv({ cls: 'ai-error' });
-      errorDiv.style.padding = '8px';
-      errorDiv.style.marginTop = '4px';
-      errorDiv.style.borderRadius = '4px';
-      errorDiv.style.background = 'rgba(var(--background-modifier-error-rgb), 0.1)';
-      errorDiv.style.color = 'var(--text-error)';
-      errorDiv.style.border = '1px solid var(--text-error)';
-      errorDiv.style.fontSize = '12px';
+      errorDiv.addClass('aip-s96bf5a16');
       errorDiv.textContent = `⨉ Error: ${error.message}`;
       setTimeout(() => errorDiv.remove(), 5000);
     }
@@ -22300,13 +24128,7 @@ class AICodeBlockProcessor {
   showSimpleError(block, errorMessage) {
     const { container } = block;
     const errorDiv = container.createDiv({ cls: 'ai-simple-error' });
-    errorDiv.style.padding = '12px';
-    errorDiv.style.marginTop = '8px';
-    errorDiv.style.borderRadius = '6px';
-    errorDiv.style.background = 'rgba(var(--background-modifier-error-rgb), 0.1)';
-    errorDiv.style.color = 'var(--text-error)';
-    errorDiv.style.border = '1px solid var(--text-error)';
-    errorDiv.style.fontSize = '13px';
+    errorDiv.addClass('aip-s4b08055c');
     errorDiv.textContent = `⨉ Error: ${errorMessage}`;
     setTimeout(() => { if (errorDiv.parentNode) errorDiv.remove(); }, 5000);
   }
@@ -22314,14 +24136,7 @@ class AICodeBlockProcessor {
   showFullLoading(block) {
     const { container } = block;
     const loadingDiv = container.createDiv({ cls: 'ai-loading' });
-    loadingDiv.style.padding      = '12px';
-    loadingDiv.style.textAlign    = 'center';
-    loadingDiv.style.color        = 'var(--text-muted)';
-    loadingDiv.style.background   = 'var(--background-secondary)';
-    loadingDiv.style.borderRadius = '6px';
-    loadingDiv.style.marginTop    = '8px';
-    loadingDiv.style.fontSize     = '14px';
-    loadingDiv.style.fontStyle    = 'italic';
+    loadingDiv.addClass('aip-s75514b7c');
     loadingDiv.innerHTML          = '⏳ Thinking' + threeDots();
     return loadingDiv;
   }
@@ -22329,12 +24144,7 @@ class AICodeBlockProcessor {
   showFullError(block, errorMessage) {
     const { container } = block;
     const errorDiv = container.createDiv({ cls: 'ai-error' });
-    errorDiv.style.padding = '8px';
-    errorDiv.style.margin = '8px 0';
-    errorDiv.style.borderRadius = '4px';
-    errorDiv.style.background = 'rgba(var(--background-modifier-error-rgb), 0.1)';
-    errorDiv.style.color = 'var(--text-error)';
-    errorDiv.style.border = '1px solid var(--text-error)';
+    errorDiv.addClass('aip-s3b98360b');
     errorDiv.textContent = `⨉ Error: ${errorMessage}`;
     setTimeout(() => errorDiv.remove(), 5000);
   }
@@ -22538,10 +24348,7 @@ class AiChatBlockRenderer extends MarkdownRenderChild {
             console.error('Error in AiChatBlockRenderer:', error);
             this.containerEl.empty();
             const errorDiv = this.containerEl.createDiv({ cls: 'ai-error' });
-            errorDiv.style.padding = '12px';
-            errorDiv.style.color = 'var(--text-error)';
-            errorDiv.style.background = 'rgba(var(--background-modifier-error-rgb), 0.1)';
-            errorDiv.style.borderRadius = '8px';
+            errorDiv.addClass('aip-s9819349c');
             errorDiv.textContent = `⚠ AI Block Error: ${error.message}`;
         } finally {
             this.isProcessing = false;
@@ -22614,8 +24421,7 @@ module.exports = class AIPlugin extends Plugin {
   async saveSessionToVault(session) {
     const content = this._sessionManager.exportToMarkdown(session);
     const folderPath = this.settings.conversationsFolder || 'AI Conversations';
-    const baseName = session.name.replace(/[\\/:*?"<>|]/g, '_');
-
+    const baseName = formatConversationName(this.settings.conversationNameTemplate, session);
     if (!(await this.app.vault.adapter.exists(folderPath))) {
       await this.app.vault.createFolder(folderPath);
     }
@@ -22775,6 +24581,7 @@ module.exports = class AIPlugin extends Plugin {
   window.addEventListener('unhandledrejection', this._abortErrorSilencer);
 
   this.loadCSS();
+  installDesignCss(document);
   await this.loadSettings();
   if (this._pendingSecretMigration) { this._pendingSecretMigration = false; await this.saveSettings(); }   // move old plain-text keys
   this.modelCatalog._load().catch(() => {});   // warm the metadata cache from disk
@@ -22851,6 +24658,8 @@ module.exports = class AIPlugin extends Plugin {
   // Register the dedicated full-tab chat page view.
   // Uses a distinct VIEW_TYPE so it can coexist with the sidebar view.
   this.registerView(VIEW_TYPE_CHAT_PAGE, (leaf) => new ChatPageView(leaf, this));
+  this.registerView(VIEW_TYPE_FILE_REVIEW, (leaf) => new FileOpReviewView(leaf, this));
+  this.registerView(VIEW_TYPE_RELEVANT_NOTES, (leaf) => new RelevantNotesView(leaf, this));
 
   // Scheduled commands: checked a few seconds after startup and then every minute while Obsidian is open
   // (the check ends at once when the feature is off).
@@ -22881,7 +24690,7 @@ module.exports = class AIPlugin extends Plugin {
 
   // Ribbon shortcuts
   this.addRibbonIcon('brain', 'AI Assistant', () => {
-    this.openSidebar();
+    this.openDefaultArea();
   });
 
   this.addRibbonIcon('message-square', 'Open AI Chat Page', () => {
@@ -22889,28 +24698,62 @@ module.exports = class AIPlugin extends Plugin {
   });
 
   // Commands 
+  // Commands. Every command has an icon and none sets a default hotkey (users bind their own).
+  this.addCommand({
+    id: 'undo-last-ai-file-change',
+    name: 'Undo last AI file change',
+    icon: this.cmdIcon('undo-2'),
+    checkCallback: (checking) => {
+      if (!(this._fileOps && this._fileOps.undoStack.length)) return false;
+      if (checking) return true;
+      (async () => {
+        const r = await this.fileOps.undo();
+        if (r.code === 'CHANGED_SINCE') {
+          new ConfirmModal(this.app, { title: 'Undo AI change?', message: `${r.message} Undo anyway and discard the later changes?`, confirmLabel: 'Undo anyway', danger: true }, async (ok) => {
+            if (!ok) return;
+            const f = await this.fileOps.undo({ force: true });
+            new Notice(f.status === 'applied' ? `↩ ${f.message}` : f.message);
+          }).open();
+          return;
+        }
+        new Notice(r.status === 'applied' ? `↩ ${r.message}` : r.message);
+      })();
+      return true;
+    }
+  });
+
+  this.addCommand({
+    id: 'ai-open-default',
+    name: 'Open AI Assistant (in your chosen place)',
+    icon: this.cmdIcon('brain', 'message-square'),
+    callback: async () => this.openDefaultArea()
+  });
+
   this.addCommand({
     id: 'ai-open-sidebar',
     name: 'Open AI Assistant Sidebar',
+    icon: this.cmdIcon('panel-right'),
     callback: async () => this.openSidebar()
   });
 
   this.addCommand({
     id: 'ai-open-chat-page',
     name: 'Open AI Chat Page (dedicated tab)',
+    icon: this.cmdIcon('message-square'),
     callback: async () => this.openChatPage()
   });
-  
+
   this.addCommand({
     id: 'ai-reply-in-note',
     name: 'Stream AI response in current note',
+    icon: this.cmdIcon('text-cursor-input'),
     editorCallback: (editor) => this.replyInNote(editor)
   });
 
   this.addCommand({
     id: 'ai-new-conversation',
     name: 'New Conversation',
-    hotkeys: [{ modifiers: ["Ctrl", "Shift"], key: "N" }],
+    icon: this.cmdIcon('plus'),
     callback: () => {
       const activeView = this.app.workspace.getActiveViewOfType(ChatView);
       if (activeView) {
@@ -22942,7 +24785,7 @@ module.exports = class AIPlugin extends Plugin {
   this.addCommand({
     id: 'ai-save-conversation',
     name: 'Save Current Conversation',
-    hotkeys: [{ modifiers: ["Ctrl", "Shift"], key: "S" }],
+    icon: this.cmdIcon('save'),
     callback: () => {
       const activeView = this.app.workspace.getActiveViewOfType(ChatView);
       if (activeView) {
@@ -22953,17 +24796,15 @@ module.exports = class AIPlugin extends Plugin {
     }
   });
 
-  // Add command to manually rename current conversation
+  // Add command to manually rename current conversation (only offered when there is one)
   this.addCommand({
     id: 'ai-rename-conversation',
     name: 'Rename Current Conversation',
-    hotkeys: [{ modifiers: ["Ctrl", "Shift"], key: "R" }],
-    callback: () => {
+    icon: this.cmdIcon('pencil'),
+    checkCallback: (checking) => {
       const session = this._sessionManager.getActive();
-      if (!session) {
-        new Notice('No active conversation to rename');
-        return;
-      }
+      if (!session) return false;
+      if (checking) return true;
       new PromptModal(this.app, {
         title: 'Rename Conversation',
         placeholder: 'Conversation name',
@@ -22976,6 +24817,7 @@ module.exports = class AIPlugin extends Plugin {
           this.refreshChatViews();
         }
       }).open();
+      return true;
     }
   });
 
@@ -22983,11 +24825,192 @@ module.exports = class AIPlugin extends Plugin {
   this.addCommand({
     id: 'ai-insert-codeblock',
     name: 'Insert AI Code Block',
+    icon: this.cmdIcon('code'),
     editorCallback: (editor) => {
       const template = '```ai\nEnvironment: Full\nSystem Prompt: You are a helpful assistant\nModel: \nRepeating: 1\nMoving: Arrow\nMemory: Current\nCaching: Code Block\nDisplay: auto\n```';
       editor.replaceSelection(template);
     }
   });
+
+  // Stop the reply that is being generated (offered only while one is running).
+  this.addCommand({
+    id: 'ai-stop-generating',
+    name: 'Stop generating',
+    icon: this.cmdIcon('square'),
+    checkCallback: (checking) => {
+      const view = this.activeChatView();
+      if (!view || !view._activeGenState().isGenerating) return false;
+      if (checking) return true;
+      view._stopGeneration();
+      return true;
+    }
+  });
+
+  // Reopen the most recent AI change review (offered only when there is one).
+  this.addCommand({
+    id: 'ai-review-last-changes',
+    name: 'Review last changes',
+    icon: this.cmdIcon('file-diff'),
+    checkCallback: (checking) => {
+      const review = this.lastDiffReview;
+      if (!review) return false;
+      if (checking) return true;
+      new DiffViewModal(this.app, this, review.fileDiffs, review.onApply).open();
+      return true;
+    }
+  });
+
+  // Permission mode: a visible status-bar label (desktop) and a command to cycle through the modes.
+  try {
+    this._permModeEl = this.addStatusBarItem();
+    aipSet(this._permModeEl, 'cursor', 'pointer');
+    this._permModeEl.addEventListener('click', () => this.setPermissionMode('ask'));
+    this.updatePermissionModeIndicator();
+  } catch (_) { this._permModeEl = null; }
+  if (this.settings.permissionMode === 'bypass') new Notice('⚠ Bypass permissions is ON: the AI can use tools without asking. Change it in the AI Assistant settings.', 10000);
+  this.addCommand({
+    id: 'ai-cycle-permission-mode',
+    name: 'Cycle AI permission mode (Ask, Accept edits, Bypass)',
+    icon: this.cmdIcon('shield', 'shield-check'),
+    callback: () => this.cyclePermissionMode()
+  });
+
+  this.addCommand({
+    id: 'ai-youtube-transcript', name: 'Download YouTube transcript', icon: this.cmdIcon('youtube', 'file-text'),
+    callback: () => new PromptModal(this.app, { title: 'Download YouTube transcript', message: 'Paste a YouTube link. The captions are saved as a note.', placeholder: 'https://www.youtube.com/watch?v=…' }, async (value) => {
+      if (!value) return;
+      const note = new Notice('Getting the transcript…', 0);
+      try { const r = await this.downloadYouTubeTranscript(value); note.hide(); new Notice(`Saved “${r.file.basename || r.file.path}”.`); }
+      catch (e) { note.hide(); new Notice(String((e && e.message) || e), 8000); }
+    }).open()
+  });
+  // ---- the rest of the planned commands (PDR 5.2) ----
+  this.addCommand({ id: 'ai-toggle-chat-window', name: 'Toggle chat window', icon: this.cmdIcon('panel-right-open', 'panel-right'), callback: () => this.toggleChatWindow() });
+  this.addCommand({ id: 'ai-open-session-navigator', name: 'Open session navigator', icon: this.cmdIcon('history', 'messages-square'), callback: () => new SessionNavigatorModal(this.app, this).open() });
+  this.addCommand({ id: 'ai-toggle-plan-mode', name: 'Toggle plan mode', icon: this.cmdIcon('list-checks', 'clipboard-list'), callback: () => this.togglePlanMode() });
+  this.addCommand({ id: 'ai-export-chat-to-note', name: 'Export chat to note', icon: this.cmdIcon('file-down', 'save'), callback: () => { const v = this.activeChatView(); if (v) v.saveCurrentConversation(); else this.saveCurrentConversationFromAnywhere(); } });
+  this.addCommand({
+    id: 'ai-add-web-selection', name: 'Add web selection to chat', icon: this.cmdIcon('globe'),
+    checkCallback: (checking) => {
+      const ws = this.app.workspace;
+      const leaf = typeof ws.getMostRecentLeaf === 'function' ? ws.getMostRecentLeaf() : ws.activeLeaf;
+      const view = leaf && leaf.view;
+      if (!(Platform.isDesktopApp) || !view || !view.getViewType || view.getViewType() !== 'webviewer') return false;
+      if (!checking) (async () => {
+        try {
+          const wv = view.webview || view.webviewEl;
+          const text = String(await wv.executeJavaScript('window.getSelection().toString()') || '').trim();
+          if (!text) { new Notice('Select some text on the web page first.'); return; }
+          const url = (typeof wv.getURL === 'function' && wv.getURL()) || view.url || '';
+          const title = (view.getDisplayText && view.getDisplayText()) || 'Web page';
+          await this.addAttachmentToChat({ name: `Web selection: ${title}`.slice(0, 80), path: null, content: `Source: ${url}\n\n${text}`, metadata: null, scope: 'full', isImage: false, mention: true });
+        } catch (_) { new Notice('The web viewer did not give up its selection.'); }
+      })();
+      return true;
+    }
+  });
+  this.addCommand({ id: 'ai-quick-ask', name: 'Quick Ask', icon: this.cmdIcon('zap'), editorCallback: (editor, view) => new QuickAskPanel(this, { editor, view }).open() });
+  this.addCommand({
+    id: 'ai-run-custom-command', name: 'Run custom command', icon: this.cmdIcon('play'),
+    callback: () => {
+      if (!(this.settings.customCommands || []).length) { new Notice('No custom commands yet. Use “Add custom command”.'); return; }
+      const ae = this.app.workspace.activeEditor;
+      new CustomCommandPicker(this.app, this, (cmd) => this.runCustomCommand(cmd, { editor: ae && ae.editor, view: ae, mode: 'chat' })).open();
+    }
+  });
+  this.addCommand({ id: 'ai-add-custom-command', name: 'Add custom command', icon: this.cmdIcon('plus-circle', 'plus'), callback: () => new CustomCommandModal(this.app, this, null).open() });
+  this.addCommand({
+    id: 'ai-apply-custom-command', name: 'Apply custom command', icon: this.cmdIcon('wand-2', 'wand-sparkles'),
+    editorCallback: (editor, view) => {
+      if (!(this.settings.customCommands || []).length) { new Notice('No custom commands yet. Use “Add custom command”.'); return; }
+      new CustomCommandPicker(this.app, this, (cmd) => this.runCustomCommand(cmd, { editor, view, mode: 'inline' })).open();
+    }
+  });
+  const reviewCmd = (id, name, icon, run, extra = {}) => this.addCommand({ id, name, icon: this.cmdIcon(icon), ...extra, checkCallback: (checking) => { const rv = this.getActiveReviewView(); if (!rv || !rv.session) return false; if (!checking) run(rv); return true; } });
+  reviewCmd('ai-next-change', 'Next change', 'chevron-down', (rv) => rv._go(1), { repeatable: true });
+  reviewCmd('ai-previous-change', 'Previous change', 'chevron-up', (rv) => rv._go(-1), { repeatable: true });
+  reviewCmd('ai-accept-all-changes', 'Accept all changes', 'check-check', (rv) => { rv.session.hunks.forEach(h => rv.session.set(h.id, true)); rv._finish(rv.session.verdict()); });
+  reviewCmd('ai-reject-all-changes', 'Reject all changes', 'x', (rv) => rv._finish({ decision: 'reject', rejectedHunks: rv.session.hunks.length }));
+  this.addCommand({
+    id: 'ai-count-tokens-selection', name: 'Count tokens in selection', icon: this.cmdIcon('hash'),
+    editorCheckCallback: (checking, editor) => {
+      const sel = editor.getSelection();
+      if (!sel) return false;
+      if (!checking) new Notice(`Selection: about ${estimateTokens(sel).toLocaleString()} tokens (an estimate), ${(sel.trim().split(/\s+/).filter(Boolean).length).toLocaleString()} words, ${sel.length.toLocaleString()} characters.`, 8000);
+      return true;
+    }
+  });
+  this.addCommand({
+    id: 'ai-count-tokens-vault', name: 'Count tokens in vault', icon: this.cmdIcon('calculator', 'hash'),
+    callback: async () => {
+      const note = new Notice('Counting tokens…', 0);
+      try {
+        const r = await this.countTokensInVault({ onProgress: (d, t) => note.setMessage(`Counting tokens… ${d} of ${t} notes`) });
+        note.hide();
+        new Notice(`${r.notes.toLocaleString()} notes: about ${r.tokens.toLocaleString()} tokens (an estimate).${r.biggest.path ? ` Largest: ${r.biggest.path} (~${r.biggest.tokens.toLocaleString()}).` : ''}`, 12000);
+      } catch (e) { note.hide(); new Notice('Counting failed: ' + String((e && e.message) || e)); }
+    }
+  });
+  this.addCommand({ id: 'ai-clear-cache', name: 'Clear cache', icon: this.cmdIcon('eraser', 'trash-2'), callback: async () => { const done = await this.clearCaches(); new Notice(done.length ? `Cleared: ${done.join(', ')}. They are rebuilt when needed.` : 'Nothing to clear.'); } });
+  this.addCommand({
+    id: 'ai-open-log', name: 'Open log', icon: this.cmdIcon('scroll-text', 'file-text'),
+    callback: async () => new DiagnosticsModal(this.app, (await this.readLog()) || '(the log is empty)', '', { title: 'Log', intro: this.settings.debugMode ? 'The debug log (saved in the plugin folder).' : 'Recent activity from this session. Turn on “Debug log” in settings to keep it between sessions.' }).open()
+  });
+  this.addCommand({ id: 'ai-clear-log', name: 'Clear log', icon: this.cmdIcon('trash-2'), callback: async () => { await this.clearLog(); new Notice('Log cleared.'); } });
+
+  // ---- vault search and context commands ----
+  this.addCommand({ id: 'ai-search-vault', name: 'Search vault', icon: this.cmdIcon('search'), callback: () => new VaultSearchModal(this.app, this).open() });
+  this.addCommand({
+    id: 'ai-refresh-index', name: 'Refresh vault index', icon: this.cmdIcon('refresh-cw'),
+    callback: async () => {
+      const note = new Notice('Indexing notes…', 0);
+      try {
+        const r = await this.vaultIndex.refresh({ onProgress: (d, t) => note.setMessage(`Indexing notes… ${d} of ${t}`) });
+        await this.vaultIndex.flush();
+        note.hide(); new Notice(`Vault index is up to date: ${r.indexed} updated, ${r.total} notes.`);
+      } catch (e) { note.hide(); new Notice('Indexing failed: ' + String((e && e.message) || e)); }
+    }
+  });
+  this.addCommand({
+    id: 'ai-clear-index', name: 'Clear vault index', icon: this.cmdIcon('database'),
+    callback: async () => { await this.vaultIndex.clear(); new Notice('Vault index cleared. It is rebuilt the next time you search.'); }
+  });
+  this.addCommand({ id: 'ai-open-relevant-notes', name: 'Open Relevant Notes', icon: this.cmdIcon('files'), callback: () => this.openRelevantNotes() });
+  this.addCommand({
+    id: 'ai-add-active-note', name: 'Add active note to chat', icon: this.cmdIcon('paperclip'),
+    checkCallback: (checking) => {
+      const f = this.app.workspace.getActiveFile();
+      if (!f || f.extension !== 'md') return false;
+      if (!checking) this.addNoteToChat(f.path);
+      return true;
+    }
+  });
+  this.addCommand({
+    id: 'ai-add-selection', name: 'Add selection to chat', icon: this.cmdIcon('text-select'),
+    editorCheckCallback: (checking, editor, view) => {
+      const sel = editor.getSelection();
+      if (!sel) return false;
+      if (!checking) this.addAttachmentToChat({ name: `Selection from ${(view && view.file && view.file.basename) || 'note'}`, path: null, content: sel, metadata: null, scope: 'full', isImage: false, mention: true });
+      return true;
+    }
+  });
+
+  // Builds the diagnostics text and shows it for review before anything is copied.
+  this.addCommand({
+    id: 'ai-report-issue',
+    name: 'Report an issue',
+    icon: this.cmdIcon('bug', 'life-buoy'),
+    callback: () => new DiagnosticsModal(this.app, this.buildDiagnostics(), ISSUE_URL).open()
+  });
+
+  // Keep the vault index fresh: changes are noticed (and indexed after a pause) once an index exists.
+  if (this.settings.vaultSearchEnabled !== false) {
+    const touch = () => { if (this._vaultIndex) this._vaultIndex.touch(); };
+    ['modify', 'create', 'delete', 'rename'].forEach(ev => this.registerEvent(this.app.vault.on(ev, touch)));
+    this.app.workspace.onLayoutReady(() => setTimeout(() => { this.vaultIndex.refresh().catch(() => {}); }, 8000));
+  }
+
+  this.showHotkeyMigrationNotice();
 
   this.addSettingTab(new AIPluginSettingTab(this.app, this));
 
@@ -23004,6 +25027,645 @@ module.exports = class AIPlugin extends Plugin {
    *   (typically the view that just performed the action and whose DOM is
    *   already up to date), so we don't do redundant re-render work on it.
    */
+  /**
+   * Builds a FileOpExecutor wired to this plugin's scope rules, permission rules,
+   * beforeFileWrite hooks and the awaitable review window.
+   * @param {{planning?:boolean, signal?:AbortSignal}} [o]
+   */
+  createFileOpExecutor(o = {}) {
+    const opName = { create_file: 'create', edit_file: 'patch', write_file: 'edit', copy_file: 'copy', move_file: 'move', read_file: 'read', list_files: 'list', search_files: 'search' };
+    return new FileOpExecutor(this.vaultFileManager, {
+      maxUndoEntries: Math.min(100, Math.max(1, Math.floor(Number(this.settings.keepUndoEntries)) || 20)),
+      planMode: o.gated ? null : () => !!o.planning,
+      permission: o.gated ? null : async (name, args) => {
+        if (typeof this.fileOpPermission !== 'function') return 'allow';
+        const v = await this.fileOpPermission(opName[name] || name, { path: args.path, ...(args.to ? { to: args.to } : {}) }, o.signal);
+        return v && v.allowed ? 'allow' : 'deny';
+      },
+      beforeWrite: async ({ operations }) => {
+        if (this.hooks && this.hooks.has('beforeFileWrite')) await this.hooks.fire('beforeFileWrite', { operations }, { signal: o.signal });
+      },
+      previewNew: () => this.settings.previewNewFiles === true,
+      onResult: (name, args, r) => this.log(`file-op ${name} ${(args && args.path) || ''} -> ${r.status}${r.code ? ' ' + r.code : ''}`),
+      review: (req) => {
+        // A rewrite that removes most of a file is always reviewed, even in an auto-accept folder.
+        if (!req.warning && (modeAutoAcceptsEdits(this.settings.permissionMode) || this.isAutoAcceptPath(req.path))) return Promise.resolve({ decision: 'accept' });
+        this.taskNotice('permission', `A change to ${String(req.path).split('/').pop()} is waiting for your review.`);
+        if (this.settings.reviewSurface === 'tab') return this.openReviewTab(req);
+        return new Promise(resolve => { new FileOpReviewModal(this.app, this, req, resolve).open(); });
+      },
+      onNotify: (msg) => new Notice(msg)
+    });
+  }
+
+  /** The first of the given icon names that exists in this Obsidian version, else 'message-square'. */
+  cmdIcon(...names) {
+    try {
+      if (typeof getIconIds === 'function') {
+        const ids = getIconIds();
+        const hit = names.find(n => ids.includes(n) || ids.includes('lucide-' + n));
+        return hit || 'message-square';
+      }
+    } catch (_) { /* fall through */ }
+    return names[0];
+  }
+
+  /** The chat view the user is in, else the first open one (sidebar or dedicated tab). */
+  activeChatView() {
+    const active = this.app.workspace.getActiveViewOfType(ChatView);
+    if (active) return active;
+    for (const type of [VIEW_TYPE, VIEW_TYPE_CHAT_PAGE]) {
+      const leaf = this.app.workspace.getLeavesOfType(type)[0];
+      if (leaf && leaf.view) return leaf.view;
+    }
+    return null;
+  }
+
+  /**
+   * Once, for people updating from a version that set default shortcuts: say which ones went away
+   * and offer to open Obsidian's Hotkeys settings (an undocumented API, so it is guarded).
+   */
+  showHotkeyMigrationNotice() {
+    if (this.settings.hotkeyNoticeShown || !this._hadSavedData) {
+      if (!this.settings.hotkeyNoticeShown) { this.settings.hotkeyNoticeShown = true; this.saveSettings(); }
+      return;
+    }
+    this.settings.hotkeyNoticeShown = true;
+    this.saveSettings();
+    const frag = document.createDocumentFragment();
+    frag.createDiv({ text: 'AI Assistant no longer sets default shortcuts. Previously: Ctrl+Shift+A (Ask AI about selected text), Ctrl+Shift+E (Edit selected text with AI), Ctrl+Shift+C (Continue writing from cursor), Ctrl+Shift+N (New Conversation), Ctrl+Shift+S (Save Current Conversation), Ctrl+Shift+R (Rename Current Conversation). You can set your own in Settings → Hotkeys.' });
+    const btn = frag.createEl('button', { text: 'Open Hotkeys settings' });
+    btn.addClass('aip-s1c6bc072');
+    const notice = new Notice(frag, 0);
+    btn.addEventListener('click', () => {
+      this.openHotkeySettings();
+      notice.hide();
+    });
+  }
+
+  /** Shows a change for review in a workspace tab; resolves with the user's decision. Falls back to the window if no tab can be opened. */
+  async openReviewTab(req) {
+    if (!this._pendingReviews) this._pendingReviews = new Map();
+    const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    let done;
+    const decision = new Promise(r => { done = r; });
+    this._pendingReviews.set(id, { req, resolve: (v) => { this._pendingReviews.delete(id); done(v); } });
+    try {
+      const leaf = this.app.workspace.getLeaf('tab');
+      await leaf.setViewState({ type: VIEW_TYPE_FILE_REVIEW, active: true, state: { reviewId: id } });
+      this.app.workspace.revealLeaf(leaf);
+    } catch (e) {
+      this._pendingReviews.delete(id);
+      return new Promise(resolve => { new FileOpReviewModal(this.app, this, req, resolve).open(); });
+    }
+    return decision;
+  }
+
+  /** Adds a line to the in-memory support log (newest 200 kept; credentials removed). */
+  log(msg) {
+    if (!this._ringLog) this._ringLog = new RingLog(200);
+    this._ringLog.add(msg);
+    if (this.settings.debugMode) {
+      if (!this._fileLog) this._fileLog = new RingLog(1000);
+      this._fileLog.add(msg);
+      this._scheduleLogWrite();
+    }
+  }
+
+  /** The text shared by "Report an issue": versions, settings without secrets, and the last 200 log lines. */
+  buildDiagnostics() {
+    const safe = (fn, dflt = 'unknown') => { try { const v = fn(); return v === undefined || v === null ? dflt : v; } catch (_) { return dflt; } };
+    const info = {
+      plugin: safe(() => this.manifest.version),
+      obsidian: safe(() => apiVersion),
+      platform: safe(() => (Platform.isMobile ? 'mobile' : 'desktop') + (Platform.isIosApp ? ' ios' : Platform.isAndroidApp ? ' android' : Platform.isMacOS ? ' mac' : Platform.isWin ? ' windows' : Platform.isLinux ? ' linux' : '')),
+      provider: safe(() => this.apiManager.activeApiType()),
+      model: safe(() => this.getConfiguredModel(this.apiManager.activeApiType())),
+      toolsMode: this.settings.toolsMode,
+      fileOpsScope: this.settings.fileOpsScope,
+      registeredTools: safe(() => this.toolRegistry.list().map(t => t.name), []),
+      secretsStoredSecurely: safe(() => this.secretsArePersistent(), false)
+    };
+    const lines = this._ringLog ? this._ringLog.tail(200) : [];
+    return [
+      '## Environment', '```json', JSON.stringify(info, null, 2), '```', '',
+      '## Settings (credentials removed)', '```json', JSON.stringify(redactSettings(this.settings), null, 2), '```', '',
+      `## Recent log (${lines.length} lines)`, '```', lines.join('\n') || '(empty)', '```', ''
+    ].join('\n');
+  }
+
+  /**
+   * Shows a notice (and optionally plays a sound) for "a long reply finished" ('done') or "the AI is
+   * waiting for you" ('permission'). Off by default; by default only when the Obsidian window is not in front.
+   * @returns {boolean} true if something was shown
+   */
+  taskNotice(kind, text) {
+    const st = this.settings;
+    if (kind === 'done' ? st.notifyOnDone !== true : st.notifyOnPermission !== true) return false;
+    const away = typeof document !== 'undefined' && (document.hidden === true || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+    if (st.notifyOnlyWhenAway !== false && !away) return false;
+    new Notice(text, 10000);
+    try {
+      // A system notification only if the user already allowed them; we never ask.
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('AI Assistant', { body: text });
+    } catch (_) { /* not available here */ }
+    if (st.notifySound === true) this.playNotifySound();
+    return true;
+  }
+
+  /** A short soft beep made with the Web Audio API (no sound file needed). */
+  playNotifySound() {
+    try {
+      const Ctx = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
+      if (!Ctx) return;
+      if (!this._audioCtx) this._audioCtx = new Ctx();
+      const ctx = this._audioCtx;
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') ctx.resume();
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.3);
+    } catch (_) { /* sound is a nicety */ }
+  }
+
+  /**
+   * Called on every generating on/off change. A reply can pass through several short requests (tool rounds),
+   * so "done" is decided once things have stayed idle for a moment, using the time since the whole run began.
+   * A run the user stopped never notifies.
+   */
+  trackGenerationForNotice(genState, on, wasStopped) {
+    const now = () => (this._now ? this._now() : Date.now());
+    if (on) {
+      if (genState.doneTimer) { clearTimeout(genState.doneTimer); genState.doneTimer = null; }
+      if (genState.chainStart === null || genState.chainStart === undefined) genState.chainStart = now();
+      return;
+    }
+    const start = genState.chainStart;
+    if (genState.doneTimer) { clearTimeout(genState.doneTimer); genState.doneTimer = null; }
+    if (wasStopped || start === null || start === undefined) { genState.chainStart = null; return; }
+    genState.doneTimer = setTimeout(() => {
+      genState.doneTimer = null;
+      genState.chainStart = null;
+      const min = Math.min(600, Math.max(5, Number(this.settings.notifyMinSeconds) || 20));
+      if ((now() - start) / 1000 >= min) this.taskNotice('done', 'The AI has finished its reply.');
+    }, this._doneDelayMs === undefined ? 1500 : this._doneDelayMs);
+  }
+
+  /** Waits for a quiet moment after a reply, then writes the conversation to its Markdown note (one timer per conversation). */
+  scheduleAutosave(sessionId) {
+    if (!this.settings.autosaveConversations || !sessionId) return;
+    if (!this._autosaveTimers) this._autosaveTimers = new Map();
+    clearTimeout(this._autosaveTimers.get(sessionId));
+    this._autosaveTimers.set(sessionId, setTimeout(() => {
+      this._autosaveTimers.delete(sessionId);
+      this.autosaveSession(sessionId).catch(e => this.log && this.log(`autosave failed: ${e && e.message}`));
+    }, this._autosaveDelayMs === undefined ? 3000 : this._autosaveDelayMs));
+  }
+
+  /**
+   * Keeps ONE note per conversation up to date. It creates the note on the first call, then rewrites it after
+   * later replies. It never overwrites a note someone edited (autosave for that conversation pauses instead),
+   * and it does not bring back a note that was deleted or moved.
+   * @returns {Promise<string>} 'created' | 'updated' | 'unchanged' | 'renamed' | 'paused' | 'skipped'
+   */
+  async autosaveSession(sessionId) {
+    const session = this._sessionManager.getSession(sessionId);
+    if (!this.settings.autosaveConversations || !session || session.isTemporary || session.autosavePaused) return 'skipped';
+    if (!session.messages || !session.messages.some(m => m.role === 'assistant')) return 'skipped';
+    const vault = this.app.vault;
+    const content = this._sessionManager.exportToMarkdown(session);
+    const hash = textHash(content);
+
+    if (session.autosavePath) {
+      const file = vault.getAbstractFileByPath(session.autosavePath);
+      if (!file) { session.autosavePaused = true; await this.saveState(); return 'paused'; }   // deleted or moved: respect that
+      const current = await vault.read(file);
+      if (textHash(current) !== session.autosaveHash) {
+        session.autosavePaused = true;
+        await this.saveState();
+        new Notice(`Autosave paused for “${session.name}”: its note was edited. Use Save Current Conversation to write a new copy.`, 10000);
+        return 'paused';
+      }
+      let result = 'unchanged';
+      if (current !== content) { await vault.modify(file, content); result = 'updated'; }
+      session.autosaveHash = hash;
+      // A title that arrived after the first save (AI naming) renames the note, links included.
+      const folder = session.autosavePath.includes('/') ? session.autosavePath.slice(0, session.autosavePath.lastIndexOf('/')) : '';
+      const want = formatConversationName(this.settings.conversationNameTemplate, session);
+      const haveBase = file.basename !== undefined ? file.basename : session.autosavePath.split('/').pop().replace(/\.md$/, '');
+      if (want !== haveBase && !/ \(\d+\)$/.test(haveBase)) {
+        const target = folder ? `${folder}/${want}.md` : `${want}.md`;
+        if (!(await vault.adapter.exists(target))) {
+          try { await this.app.fileManager.renameFile(file, target); session.autosavePath = target; result = 'renamed'; } catch (_) { /* keep the old name */ }
+        }
+      }
+      await this.saveState();
+      return result;
+    }
+
+    const file = await this.saveSessionToVault(session);
+    session.autosavePath = file.path;
+    session.autosaveHash = hash;
+    await this.saveState();
+    return 'created';
+  }
+
+  /**
+   * The shortcut Obsidian really has for one of this plugin's commands (the user's own choice, else the
+   * command's default), written for this platform, e.g. "Ctrl+Shift+N" or "⇧⌘N". '' when there is none.
+   */
+  commandHotkeyLabel(commandId) {
+    try {
+      if (!commandId) return '';
+      const full = `${this.manifest.id}:${commandId}`;
+      const hm = this.app.hotkeyManager;
+      if (!hm) return '';
+      const custom = typeof hm.getHotkeys === 'function' ? hm.getHotkeys(full) : undefined;
+      const list = Array.isArray(custom) ? custom : (typeof hm.getDefaultHotkeys === 'function' ? hm.getDefaultHotkeys(full) : []) || [];
+      const hk = list && list[0];
+      if (!hk || !hk.key) return '';
+      const mac = typeof Platform !== 'undefined' && Platform.isMacOS;
+      const name = { Mod: mac ? '⌘' : 'Ctrl', Ctrl: mac ? '⌃' : 'Ctrl', Meta: mac ? '⌘' : 'Win', Alt: mac ? '⌥' : 'Alt', Shift: mac ? '⇧' : 'Shift' };
+      const mods = (hk.modifiers || []).map(m => name[m] || m);
+      const key = hk.key.length === 1 ? hk.key.toUpperCase() : hk.key;
+      return [...mods, key].join(mac ? '' : '+');
+    } catch (_) { return ''; }
+  }
+
+  /** Opens Obsidian's Hotkeys settings (an undocumented API, so guarded). */
+  openHotkeySettings() {
+    try {
+      this.app.setting.open();
+      this.app.setting.openTabById('hotkeys');
+    } catch (_) {
+      new Notice('Open Settings → Hotkeys and search for “AI Assistant”.', 8000);
+    }
+  }
+
+  /** Switches the permission mode, saves it, updates the status bar and says so. Unknown values are ignored. */
+  setPermissionMode(mode, notify = true) {
+    if (!PERMISSION_MODES.some(m => m.value === mode)) return false;
+    this.settings.permissionMode = mode;
+    this.saveSettings();
+    this.updatePermissionModeIndicator();
+    if (notify) {
+      new Notice(mode === 'bypass'
+        ? '⚠ Bypass permissions is ON: the AI can use tools without asking. Only tools set to Deny are blocked.'
+        : `AI permission mode: ${PERMISSION_MODES.find(m => m.value === mode).label}.`, mode === 'bypass' ? 10000 : 4000);
+    }
+    return true;
+  }
+
+  /** Ask → Accept edits → Bypass → Ask. */
+  cyclePermissionMode() {
+    const order = PERMISSION_MODES.map(m => m.value);
+    const i = order.indexOf(this.settings.permissionMode);
+    return this.setPermissionMode(order[(i + 1) % order.length]);
+  }
+
+  /** The status-bar label: hidden in Ask, a plain label for Accept edits, a red warning for Bypass. */
+  updatePermissionModeIndicator() {
+    const el = this._permModeEl;
+    if (!el) return;
+    const mode = this.settings.permissionMode;
+    if (mode === 'bypass') { el.textContent = '⚠ AI: bypass permissions'; aipSet(el, 'color', 'var(--text-error)'); aipSet(el, 'display', ''); el.title = 'Bypass permissions is on. Click to go back to Ask.'; }
+    else if (mode === 'acceptEdits') { el.textContent = '✎ AI: accept edits'; aipSet(el, 'color', ''); aipSet(el, 'display', ''); el.title = 'File changes are applied without a prompt. Click to go back to Ask.'; }
+    else { el.textContent = ''; aipSet(el, 'display', 'none'); el.title = ''; }
+  }
+
+  /** Opens the assistant where the user chose in settings: the sidebar (default) or the dedicated chat tab. */
+  async openDefaultArea() {
+    return this.settings.defaultOpenArea === 'tab' ? this.openChatPage() : this.openSidebar();
+  }
+
+  // ---------- vault search, Relevant Notes, citations (PDR 6.1, 6.3) ----------
+
+  get vaultIndex() {
+    if (!this._vaultIndex) this._vaultIndex = new VaultSearchIndex(this);
+    return this._vaultIndex;
+  }
+
+  /** Opens a note, at the cited heading when there is one. */
+  async openNoteAt(it) {
+    const link = it.heading ? `${it.path}#${it.heading}` : it.path;
+    await this.app.workspace.openLinkText(link, '', false);
+  }
+
+  /** Notes related to `file`, combining links, backlinks, shared tags and similar content, with the reasons. */
+  async relevantNotes(file, limit = 15) {
+    const idx = this.vaultIndex;
+    await idx.refresh();
+    const mc = this.app.metadataCache;
+    const acc = new Map();
+    const bump = (path, pts, reason) => {
+      if (!path || path === file.path || !/\.md$/i.test(path) || !idx.docs.has(path)) return;
+      let e = acc.get(path);
+      if (!e) { e = { path, score: 0, reasons: [] }; acc.set(path, e); }
+      e.score += pts;
+      if (reason && !e.reasons.includes(reason)) e.reasons.push(reason);
+    };
+    const links = (mc && mc.resolvedLinks) || {};
+    for (const p of Object.keys(links[file.path] || {})) bump(p, 3, 'linked from this note');
+    for (const [src, targets] of Object.entries(links)) if (targets && targets[file.path]) bump(src, 3, 'links to this note');
+    const mine = (idx.docs.get(file.path) || { tags: [] }).tags.map(t => t.toLowerCase());
+    if (mine.length) {
+      for (const [p, d] of idx.docs) {
+        if (p === file.path) continue;
+        const shared = d.tags.filter(t => mine.includes(t.toLowerCase()));
+        if (shared.length) bump(p, Math.min(4.5, shared.length * 1.5), `shared tags: ${shared.slice(0, 3).map(t => '#' + t).join(' ')}`);
+      }
+    }
+    const terms = idx.keyTerms(file.path, 12);
+    if (terms.length) for (const r of idx.search(terms.join(' '), { limit: 20, exclude: [file.path] })) bump(r.path, r.rel * 4, 'similar content');
+    const rows = [...acc.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+    const top = rows.length ? rows[0].score : 1;
+    return rows.map(r => ({ path: r.path, title: (idx.docs.get(r.path) || {}).title || r.path, rel: top > 0 ? r.score / top : 0, reasons: r.reasons, heading: '', snippet: '' }));
+  }
+
+  /** Reveals the Relevant Notes view in the right sidebar. */
+  async openRelevantNotes() {
+    const ws = this.app.workspace;
+    let leaf = ws.getLeavesOfType(VIEW_TYPE_RELEVANT_NOTES)[0];
+    if (!leaf) {
+      leaf = ws.getRightLeaf(false);
+      if (!leaf) return;
+      await leaf.setViewState({ type: VIEW_TYPE_RELEVANT_NOTES, active: true });
+    }
+    ws.revealLeaf(leaf);
+  }
+
+  /** Puts something in the chat's attachment bar, opening the chat first if needed. */
+  async addAttachmentToChat(att) {
+    let view = this.activeChatView();
+    if (!view) { await this.openDefaultArea(); view = this.activeChatView(); }
+    if (!view) { new Notice('Open the AI chat first.'); return false; }
+    if ((view.pendingAttachments || []).some(a => a.name === att.name)) { new Notice(`${att.name} is already attached.`); return false; }
+    view.pendingAttachments = [...(view.pendingAttachments || []), att];
+    view._refreshEditModeBtn?.();
+    view._saveDraftDebounced?.();
+    new Notice(`Added “${att.name}” to the chat.`);
+    return true;
+  }
+
+  async addNoteToChat(path) {
+    const f = this.app.vault.getAbstractFileByPath(path);
+    if (!f) { new Notice(`${path} was not found.`); return false; }
+    let content = await this.app.vault.cachedRead(f);
+    if (typeof MENTION_NOTE_MAX_CHARS === 'number' && content.length > MENTION_NOTE_MAX_CHARS) content = content.slice(0, MENTION_NOTE_MAX_CHARS) + '\n[… cut]';
+    return this.addAttachmentToChat({ name: f.path, path: f.path, content, metadata: null, scope: 'full', isImage: false, mention: true });
+  }
+
+  /** Registers the search_notes tool while vault search is on (and removes it when off). */
+  syncVaultSearchTool() {
+    const on = this.settings.vaultSearchEnabled !== false;
+    if (!on) {
+      if (this._vaultToolRegistered) this.toolRegistry.unregister('search_notes');
+      this._vaultToolRegistered = false;
+      return;
+    }
+    if (this._vaultToolRegistered) return;
+    const base = FILE_OP_TOOLS.file_read;
+    this.toolRegistry.register({
+      name: 'search_notes',
+      title: 'Search notes',
+      description: 'Search the user\'s notes by meaning-bearing words (titles, headings, tags and text). Returns numbered results with a path, heading and passage. Cite what you use inline as [n] with those numbers; cite only notes you actually used, never from memory.',
+      parameters: { type: 'object', required: ['query'], properties: { query: { type: 'string' }, limit: { type: 'integer' }, folder: { type: 'string' }, tag: { type: 'string' } } },
+      permission: 'read',
+      source: 'builtin',
+      defaultPolicy: base.defaultPolicy,
+      policyKey: 'file_read',
+      policyTitle: base.title,
+      paths: () => [],
+      isAvailable: () => this.settings.vaultSearchEnabled !== false,
+      handler: async (args, ctx) => this._searchNotesTool(args, ctx || {})
+    });
+    this._vaultToolRegistered = true;
+  }
+
+  async _searchNotesTool(args, ctx) {
+    if (!this.settings.fileOpsScope || this.settings.fileOpsScope === 'disabled') {
+      return { content: 'Searching notes is off because file operations are disabled in the settings.', isError: true };
+    }
+    const idx = this.vaultIndex;
+    await idx.refresh();
+    const limit = Math.min(20, Math.max(1, Math.floor(Number(args.limit)) || 8));
+    let rows = await idx.searchWithSnippets(args.query, { limit: limit * 2, folder: args.folder, tag: args.tag });
+    rows = rows.filter(r => { try { this.vaultFileManager.resolvePath(r.path); return true; } catch (_) { return false; } }).slice(0, limit);
+    if (!rows.length) return { content: `No notes matched "${args.query}".` };
+    const sm = this._sessionManager;
+    const session = (ctx.sessionId && sm.getSession(ctx.sessionId)) || sm.getActive();
+    const reg = session ? (session.citeIndex = session.citeIndex || { next: 1, keys: {} }) : { next: 1, keys: {} };
+    const sources = rows.map(r => {
+      const key = `${r.path}#${r.heading || ''}`;
+      if (reg.keys[key] === undefined) reg.keys[key] = reg.next++;
+      return { kind: 'note', n: reg.keys[key], path: r.path, title: r.title, heading: r.heading || '', snippet: r.snippet || '', rel: Math.round(r.rel * 100) / 100 };
+    });
+    const lines = sources.map(x => `[${x.n}] ${x.title} — ${x.path}${x.heading ? ' § ' + x.heading : ''}\n    ${x.snippet || '(no passage)'}`);
+    return { content: `Notes matching "${args.query}":\n${lines.join('\n')}\nCite the notes you use as [n]. Do not cite anything not listed here.`, sources };
+  }
+
+  // ---------- YouTube transcripts (PDR 6.2) ----------
+
+  /** Downloads a video's captions and saves them as a note. Returns the created file. */
+  async downloadYouTubeTranscript(input, { open = true } = {}) {
+    const tr = await fetchYouTubeTranscript(input, { request: requestUrl, lang: this.settings.youtubeLanguage || 'en' });
+    const vault = this.app.vault;
+    const folder = String(this.settings.youtubeFolder || 'YouTube').replace(/^\/+|\/+$/g, '');
+    if (folder && !vault.getAbstractFileByPath(folder)) { try { await vault.createFolder(folder); } catch (_) { /* created meanwhile */ } }
+    const base = transcriptFileName(tr.title, tr.id);
+    let path = `${folder ? folder + '/' : ''}${base}.md`;
+    for (let n = 2; vault.getAbstractFileByPath(path); n++) path = `${folder ? folder + '/' : ''}${base} (${n}).md`;
+    const body = [
+      '---', `source: ${tr.url}`, tr.author ? `channel: "${tr.author.replace(/"/g, "'")}"` : null, tr.seconds ? `duration: ${clock(tr.seconds)}` : null,
+      `language: ${tr.lang}${tr.auto ? ' (automatic captions)' : ''}`, 'tags: [youtube, transcript]', '---', `# ${tr.title || base}`, '', tr.text, ''
+    ].filter(x => x !== null).join('\n');
+    const file = await vault.create(path, body);
+    if (open) { try { await this.app.workspace.getLeaf(false).openFile(file); } catch (_) { /* the note still exists */ } }
+    return { file, transcript: tr };
+  }
+
+  /** The youtube_transcript tool: lets the AI read a video's captions when the user gives a link. */
+  syncYouTubeTool() {
+    const on = this.settings.youtubeEnabled !== false;
+    if (!on) { if (this._ytToolRegistered) this.toolRegistry.unregister('youtube_transcript'); this._ytToolRegistered = false; return; }
+    if (this._ytToolRegistered) return;
+    this.toolRegistry.register({
+      name: 'youtube_transcript',
+      title: 'YouTube transcripts',
+      description: 'Gets the captions of a YouTube video as text, with a time marker for each paragraph. Use it when the user shares a YouTube link and wants a summary or an answer from the video. Fails if the video has no captions.',
+      parameters: { type: 'object', required: ['url'], properties: { url: { type: 'string', description: 'The YouTube link or video id.' } } },
+      permission: 'read', source: 'builtin', defaultPolicy: 'ask',
+      isAvailable: () => this.settings.youtubeEnabled !== false,
+      handler: async ({ url }) => {
+        const tr = await fetchYouTubeTranscript(url, { request: requestUrl, lang: this.settings.youtubeLanguage || 'en' });
+        const cap = 60000;
+        const text = tr.text.length > cap ? tr.text.slice(0, cap) + `\n[… cut: ${tr.text.length - cap} more characters]` : tr.text;
+        return { content: `${tr.title}${tr.author ? ' — ' + tr.author : ''}\n${tr.url}\nLanguage: ${tr.lang}${tr.auto ? ' (automatic captions)' : ''}\n\n${text}`, sources: [{ url: tr.url, title: tr.title }] };
+      }
+    });
+    this._ytToolRegistered = true;
+  }
+
+  // ---------- commands: sessions, custom commands, review, tokens, cache, log (PDR 5.2) ----------
+
+  _eachChatView(fn) {
+    for (const type of [VIEW_TYPE, VIEW_TYPE_CHAT_PAGE]) for (const leaf of this.app.workspace.getLeavesOfType(type)) if (leaf.view) fn(leaf.view);
+  }
+
+  /** Makes another saved conversation the active one and redraws every open chat. */
+  switchToSession(id) {
+    const sm = this._sessionManager;
+    if (!sm.sessions.some(x => x.id === id)) return false;
+    sm.switchTo(id);
+    this.saveState();
+    let any = false;
+    this._eachChatView(v => { any = true; v._renderMessages?.(); v._refreshConversationPanel?.(); });
+    if (!any) this.openDefaultArea();
+    return true;
+  }
+
+  /** Sends text to the chat as if the user typed it, opening the chat first if needed. */
+  async sendToChat(text) {
+    let view = this.activeChatView();
+    if (!view) { await this.openDefaultArea(); view = this.activeChatView(); }
+    if (!view) { new Notice('Open the AI chat first.'); return false; }
+    await view._onSend(text);
+    return true;
+  }
+
+  /** Shows the chat sidebar, or hides the right sidebar again if the chat is what it is showing. */
+  async toggleChatWindow() {
+    const ws = this.app.workspace;
+    const leaf = ws.getLeavesOfType(VIEW_TYPE)[0];
+    const shown = leaf && leaf.view && leaf.view.containerEl && typeof leaf.view.containerEl.isShown === 'function' && leaf.view.containerEl.isShown();
+    if (shown && ws.rightSplit && typeof ws.rightSplit.collapse === 'function') { ws.rightSplit.collapse(); return 'hidden'; }
+    await this.openSidebar();
+    return 'shown';
+  }
+
+  /** Turns plan mode on or off for the active conversation (the same switch as /plan). */
+  togglePlanMode() {
+    const s = this._sessionManager.getActive();
+    if (!s) return false;
+    if (!this.planModeAvailable()) { new Notice('Plan mode needs a model that can use tools.'); return false; }
+    if (s.planState === 'planning') { delete s.planState; new Notice('Plan mode is off.'); }
+    else { s.planState = 'planning'; new Notice('Plan mode is on: the AI plans first and waits for your approval.'); }
+    this.saveState();
+    this._eachChatView(v => v._renderMessages?.());
+    return true;
+  }
+
+  /** The review tab the user is looking at, if any. */
+  getActiveReviewView() { return this.app.workspace.getActiveViewOfType(FileOpReviewView); }
+
+  /** What {selection}, {activeNote}, {folder} and {#tag} resolve to for a custom command. */
+  async customPromptDeps(editor, view) {
+    const vault = this.app.vault;
+    const file = (view && view.file) || this.app.workspace.getActiveFile();
+    const active = file && file.extension === 'md' ? { path: file.path, folder: file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '', content: await vault.cachedRead(file) } : null;
+    const read = async (f) => { let c = await vault.cachedRead(f); if (c.length > 6000) c = c.slice(0, 6000) + '\n[… cut]'; return { path: f.path, content: c }; };
+    return {
+      selection: editor && editor.getSelection ? editor.getSelection() : '',
+      active,
+      folderNotes: async (path) => {
+        const p = String(path || '').replace(/^\/+|\/+$/g, '');
+        const inFolder = vault.getMarkdownFiles().filter(f => (p ? f.path.startsWith(p + '/') : !f.path.includes('/')));
+        return Promise.all(inFolder.slice(0, 40).map(read));
+      },
+      tagNotes: async (tag) => {
+        const idx = this.vaultIndex;
+        await idx.refresh();
+        const want = String(tag).toLowerCase();
+        const paths = [...idx.docs].filter(([, d]) => d.tags.some(t => t.toLowerCase() === want || t.toLowerCase().startsWith(want + '/'))).map(([p]) => p).slice(0, 25);
+        return Promise.all(paths.map(p => vault.getAbstractFileByPath(p)).filter(Boolean).map(read));
+      }
+    };
+  }
+
+  /** Runs a custom command: 'chat' sends the finished prompt to the chat, 'inline' answers at the cursor (Quick Ask panel). */
+  async runCustomCommand(cmd, { editor = null, view = null, mode = 'chat' } = {}) {
+    const needsSelection = customPlaceholders(cmd.prompt).includes('selection');
+    if (mode === 'inline' && !editor) { new Notice('Open a note to apply this command.'); return false; }
+    const deps = await this.customPromptDeps(editor, view);
+    const out = await expandCustomPrompt(cmd.prompt, deps);
+    if (out.missing.length) { new Notice(`“${cmd.name}” needs ${out.missing.join(', ')}.`, 6000); return false; }
+    if (out.truncated) new Notice('Some of the context was cut to fit.', 4000);
+    if (mode === 'inline') { new QuickAskPanel(this, { editor, view, instruction: out.text, autoRun: true, includeContext: false }).open(); return true; }
+    return this.sendToChat(out.text);
+  }
+
+  /** Adds up the (estimated) tokens of every note, so you can see how big the vault is for a model. */
+  async countTokensInVault({ onProgress } = {}) {
+    const vault = this.app.vault;
+    const files = vault.getMarkdownFiles();
+    let total = 0, biggest = { path: '', tokens: 0 };
+    for (let i = 0; i < files.length; i += 50) {
+      for (const f of files.slice(i, i + 50)) {
+        let text = '';
+        try { text = await vault.cachedRead(f); } catch (_) { continue; }
+        const n = estimateTokens(text);
+        total += n;
+        if (n > biggest.tokens) biggest = { path: f.path, tokens: n };
+      }
+      if (onProgress) onProgress(Math.min(files.length, i + 50), files.length);
+      if (files.length > 50) await new Promise(r => setTimeout(r, 0));
+    }
+    return { notes: files.length, tokens: total, biggest };
+  }
+
+  /** Drops what the plugin keeps to be fast: the in-memory vault index and the downloaded model list (fetched again). */
+  async clearCaches() {
+    const cleared = [];
+    if (this._vaultIndex) { this._vaultIndex.dropMemory(); cleared.push('vault index (in memory)'); }
+    try {
+      const adapter = this.app.vault.adapter;
+      const p = this.modelCatalog.path;
+      if (await adapter.exists(p)) await adapter.remove(p);
+      this.modelCatalog._state = null;
+      this.modelCatalog.ensureCatalog({ force: true }).catch(() => {});
+      cleared.push('model list');
+    } catch (_) { /* nothing to remove */ }
+    return cleared;
+  }
+
+  get debugLogPath() { return `${this.manifest.dir}/debug.log`; }
+
+  _scheduleLogWrite() {
+    if (this._logTimer) return;
+    this._logTimer = setTimeout(async () => {
+      this._logTimer = null;
+      try { await this.app.vault.adapter.write(this.debugLogPath, this._fileLog.tail().join('\n')); } catch (_) { /* the log is best effort */ }
+    }, this._logDelayMs === undefined ? 2000 : this._logDelayMs);
+  }
+
+  /** The debug log: the file when debug mode has been on, else what is in memory. */
+  async readLog() {
+    try { return await this.app.vault.adapter.read(this.debugLogPath); } catch (_) { return this._ringLog ? this._ringLog.tail().join('\n') : ''; }
+  }
+
+  async clearLog() {
+    if (this._ringLog) this._ringLog.clear();
+    if (this._fileLog) this._fileLog.clear();
+    try { if (await this.app.vault.adapter.exists(this.debugLogPath)) await this.app.vault.adapter.remove(this.debugLogPath); } catch (_) { /* already gone */ }
+  }
+
+  /** True when `path` is inside one of the folders listed in autoAcceptFolders. */
+  isAutoAcceptPath(path) {
+    const list = Array.isArray(this.settings.autoAcceptFolders) ? this.settings.autoAcceptFolders : [];
+    const p = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!p || p.split('/').includes('..')) return false;
+    return list.some(f => {
+      const folder = String(f || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+      return !!folder && (p === folder || p.startsWith(folder + '/'));
+    });
+  }
+
   /** Stores the most recent diff review so it can be reopened later if the modal was closed by mistake, and shows the reopen button in every open chat view. */
   setLastDiffReview(fileDiffs, onApply) {
     this.lastDiffReview = { fileDiffs, onApply };
@@ -23013,7 +25675,7 @@ module.exports = class AIPlugin extends Plugin {
     ];
     allChatLeaves.forEach(leaf => {
       if (leaf.view instanceof ChatView && leaf.view.diffReviewBtn) {
-        leaf.view.diffReviewBtn.style.display = 'flex';
+        aipSet(leaf.view.diffReviewBtn, 'display', 'flex');
       }
     });
   }
@@ -23506,6 +26168,61 @@ module.exports = class AIPlugin extends Plugin {
     return this.toolExecutor.gate.check(tool, args, signal);
   }
 
+  /** True when toolsMode asks for native file tools and file operations are allowed at all. */
+  nativeFileToolsOn() {
+    return (this.settings.toolsMode === 'auto' || this.settings.toolsMode === 'tools') && !!this.settings.fileOpsScope && this.settings.fileOpsScope !== 'disabled';
+  }
+
+  /** True when the ACTIVE model will actually be offered the file tools this turn (else the text path is used). */
+  nativeFileToolsOffered() {
+    if (!this.nativeFileToolsOn() || !this._toolRegistry) return false;
+    try {
+      const apiType = this.apiManager.activeApiType();
+      return this._toolRegistry.defsFor(apiType, this.getConfiguredModel(apiType)).some(d => d.name === 'edit_file');
+    } catch (_) { return false; }
+  }
+
+  /** One executor for the session, so Undo reaches back across turns. Permission and plan mode are enforced by the tool gate before a handler runs. */
+  get fileOps() {
+    if (!this._fileOps) this._fileOps = this.createFileOpExecutor({ gated: true });
+    return this._fileOps;
+  }
+
+  /** Registers (or removes) the eight file tools according to the settings. */
+  syncFileToolsRegistration() {
+    const keyOf = { read_file: 'file_read', list_files: 'file_read', search_files: 'file_read', create_file: 'file_create', edit_file: 'file_edit', write_file: 'file_edit', copy_file: 'file_copy', move_file: 'file_move' };
+    const on = this.nativeFileToolsOn();
+    if (!on) {
+      if (this._fileToolsRegistered) for (const sc of FILE_TOOL_SCHEMAS) this.toolRegistry.unregister(sc.name);
+      this._fileToolsRegistered = false;
+      return;
+    }
+    if (this._fileToolsRegistered) return;
+    for (const sc of FILE_TOOL_SCHEMAS) {
+      const base = FILE_OP_TOOLS[keyOf[sc.name]];
+      this.toolRegistry.register({
+        name: sc.name,
+        title: sc.name.replace('_', ' '),
+        description: sc.description,
+        parameters: Plugin_providerSchema(sc.parameters),
+        permission: sc.write ? 'write' : 'read',
+        source: 'builtin',
+        defaultPolicy: base.defaultPolicy,
+        policyKey: keyOf[sc.name],
+        policyTitle: base.title,
+        paths: (a) => [a && a.path, a && a.to].filter(Boolean),
+        isAvailable: () => this.nativeFileToolsOn(),
+        handler: async (args) => {
+          const r = await this.fileOps.execute(sc.name, args);
+          const bad = r.status === 'failed' || r.status === 'needs_retry';
+          if (!sc.write && r.status === 'applied') return r.message;
+          return { content: JSON.stringify(r), isError: bad };
+        }
+      });
+    }
+    this._fileToolsRegistered = true;
+  }
+
   /** Registers the tools of every feature that is switched on, so the permission settings can list them. */
   registerFeatureTools() {
     const s = this.settings;
@@ -23515,6 +26232,9 @@ module.exports = class AIPlugin extends Plugin {
     if (s.webSearchEnabled) this.webSearch.ensureToolsRegistered();
     if (s.aiNotifications === true) this.ensureNotifyToolRegistered();
     if (s.scheduledCommandsEnabled !== false) this.ensureReminderToolRegistered();
+    this.syncFileToolsRegistration();
+    this.syncVaultSearchTool();
+    this.syncYouTubeTool();
   }
 
   /** The notify tool: the AI can show the user a short notification. */
@@ -23923,8 +26643,13 @@ module.exports = class AIPlugin extends Plugin {
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData() || {});
+    const _saved = await this.loadData();
+    this._hadSavedData = !!_saved && Object.keys(_saved).length > 0;
+    this.settings = Object.assign({}, DEFAULT_SETTINGS, _saved || {});
     this._hydrateSecrets();
+    // Migrate the interim boolean 'nativeFileTools' to toolsMode.
+    if (this.settings.nativeFileTools === true && this.settings.toolsMode === 'text') this.settings.toolsMode = 'auto';
+    delete this.settings.nativeFileTools;
 
     // Migrate the old single-folder setting (fileOpsFolder) to the new
     // multi-path fileOpsPaths array, the first time this loads post-update.
@@ -24052,7 +26777,7 @@ module.exports = class AIPlugin extends Plugin {
     const excludedPaths = (this.settings.fileOpsExcludedPaths || []).filter(Boolean);
     const allowedPaths = (this.settings.fileOpsPaths || []).filter(Boolean);
 
-    const scopeDesc = this.settings.fileOpsScope === 'full'
+    const scopeDesc0 = this.settings.fileOpsScope === 'full'
       ? (excludedPaths.length
           ? `You have access to the entire vault, except for these excluded paths (and anything inside them): ${excludedPaths.join(', ')}.`
           : 'You currently have access to the entire vault.')
@@ -24066,6 +26791,12 @@ module.exports = class AIPlugin extends Plugin {
       : '';
 
     const principles = this.getFileHandlingPrinciples();
+    const nativeNote = this.nativeFileToolsOffered()
+      ? '\nFile tools (read_file, list_files, search_files, create_file, edit_file, write_file, copy_file, move_file) are available as tools. '
+        + (this.settings.toolsMode === 'tools' ? 'Always use them; never write @@FILE_OP@@ blocks. ' : 'Use them instead of @@FILE_OP@@ blocks. ')
+        + 'For edit_file, old_text must match the file exactly; when a result says needs_retry, read the file again and correct it. Say a change was made only when the tool result says applied.'
+      : '';
+    const scopeDesc = scopeDesc0 + nativeNote;
 
     // Where (and how) to build skills, commands and agents — only when the AI folder is set
     const aiNote = [];
@@ -24158,6 +26889,8 @@ module.exports = class AIPlugin extends Plugin {
    */
 
   onunload() {
+    // Reviews still waiting for an answer are rejected so no tool call is left hanging.
+    if (this._pendingReviews) for (const p of [...this._pendingReviews.values()]) { try { p.resolve({ decision: 'reject' }); } catch (_) { /* ignore */ } }
     // Remove the AbortError silencer
     if (this._abortErrorSilencer) {
       window.removeEventListener('unhandledrejection', this._abortErrorSilencer);
@@ -24175,7 +26908,9 @@ module.exports = class AIPlugin extends Plugin {
     // Write pending index changes (they are normally saved a few seconds after the last change)
     if (this._chatSearch) this._chatSearch.flush().catch(() => {});
     
+    if (this._vaultIndex) this._vaultIndex.flush().catch(() => {});
     // Remove CSS
+    removeDesignCss(document);
     const styleEl = document.getElementById('ai-plugin-css');
     if (styleEl) {
         styleEl.remove();

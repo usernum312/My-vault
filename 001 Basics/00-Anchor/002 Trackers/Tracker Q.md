@@ -221,7 +221,7 @@ const createCustomAutocomplete = (inputElement, allOptions) => {
     background: 'var(--background-primary)',
     border: '1px solid var(--background-modifier-border)',
     borderRadius: '8px',
-    maxHeight: '200px',
+    maxHeight: inputElement.id === 'input-start' ? '125px' : '175px',
     overflowY: 'auto',
     display: 'none',
     zIndex: '10000',

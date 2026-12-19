@@ -38,7 +38,7 @@ Current repo: https://github.com/usernum312/My-vault/
 	- for redo replace `skip-worktree` by `--no-skip-worktree`
 ###### Notes
 - `origin` is shortcut: for the base github repo url `https://github.com/repo-owner-name/selected-repo/`
-###### Reset Commands
+###### Full repository reset 
 ```shell
 # 1. Create a temporary orphan branch (has no history)
 git checkout --orphan latest_branch

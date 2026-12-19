@@ -309,7 +309,7 @@
 }
 
 /* Navigation history popup */
-.menu:has(.menu-item-icon):not(:has(.menu-separator)):not(:has([data-has-submenu])):not([aria-label]) svg, .menu.mod-tab-list svg:not(.lucide-check) {
+.menu:has(.menu-item-icon):not(:has(.menu-separator)):not(:has([data-has-submenu])):not([aria-label]) svg:not(.lucide-check), .menu.mod-tab-list svg:not(.lucide-check) {
   position: relative; bottom: 2px; overflow-x: none;
   &:not(:has(text)) {filter: drop-shadow(50px 0 0 currentcolor); left: -50px;}
 }
@@ -722,6 +722,33 @@
     margin: 20px 0;
 }
 
+
+/* ============================================================
+   STACKED TABS - icon sizing
+   ============================================================ */
+.mod-stacked .workspace-tab-header-inner-icon {
+    overflow: hidden;
+}
+.mod-stacked .workspace-tab-header-inner-icon img,
+.mod-stacked .workspace-tab-header-inner-icon svg,
+.mod-stacked .workspace-tab-header-inner-icon .pp-external-svg {
+    width: var(--icon-s, 16px);
+    height: var(--icon-s, 16px);
+    max-width: var(--icon-s, 16px);
+    max-height: var(--icon-s, 16px);
+    object-fit: contain;
+    display: block;
+}
+.mod-stacked .workspace-tab-header-inner-icon .pp-text-icon {
+    font-size: 14px;
+    line-height: 1;
+}
+.mod-stacked .pp-tab-icon .pp-external-svg {
+    width: var(--icon-s, 16px);
+    height: var(--icon-s, 16px);
+}
+
+.mod-stacked .workspace-tab-header-inner-icon .pp-external-svg { color: inherit; }
 
 /* ============================================================
    MISC

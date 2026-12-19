@@ -70,7 +70,7 @@ cssclasses:
                     resumeItem = {
                         name: "الاستئناف",
                         page: resumePage,
-                        displayText: "استمر",
+                        displayText: `استمر (من الموضع ${resumePage})`,
                         pageCount: 1,
                         favorite: false,
                         isResume: true
@@ -84,7 +84,7 @@ cssclasses:
     
     const FAV_WEIGHT = 3;
     const NORM_WEIGHT = 1;
-    const RESUME_WEIGHT = 10;
+    const RESUME_WEIGHT = 15;
     let totalWeight = 0;
     
     const weighted = surahs.map(s => {
@@ -208,7 +208,7 @@ cssclasses:
                         freshResumeItem = {
                             name: "الاستئناف",
                             page: resumePage,
-                            displayText: "استمر",
+                            displayText: `استمر (من الموضع ${resumePage})`,
                             pageCount: 1,
                             favorite: false,
                             isResume: true

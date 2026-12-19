@@ -112,7 +112,118 @@
 :is(.markdown-preview-view, .markdown-source-view).rtl-everything .metadata-container { direction: ltr !important; }
 :is(.markdown-preview-view, .markdown-source-view).rtl-everything .metadata-container { text-align: right !important; }
 /* =============================================== */
-/* CENTER CLASSES - FIXED FOR BOTH VIEWS */
+/* LTR Text Direction Classes */
+/* =============================================== */
+
+/* Individual ltr Classes */
+
+/* Reading View */
+.ltr-title .inline-title,
+.markdown-rendered.ltr-title h1,
+.markdown-rendered.ltr-title h2,
+.markdown-rendered.ltr-title h3,
+.markdown-rendered.ltr-title h4,
+.markdown-rendered.ltr-title h5,
+.markdown-rendered.ltr-title h6 {
+    direction: ltr;
+    text-align: left;
+}
+/* Reading View */
+.markdown-rendered.ltr-paragraph p {
+    direction: ltr;
+    text-align: left;
+}
+
+/* Live Preview */
+.cm-content.ltr-paragraph .cm-line:not(.cm-header):not(.cm-list-item) {
+    direction: ltr;
+    text-align: left;
+}
+
+/* ================= LTR LIST ================= */
+
+/* Reading View */
+.markdown-rendered.ltr-list ul,
+.markdown-rendered.ltr-list ol,
+.markdown-rendered.ltr-list li {
+    direction: ltr;
+    text-align: left;
+    padding-right: 20px;
+    padding-left: 0;
+}
+.markdown-rendered.ltr-list ul,
+.markdown-rendered.ltr-list ol {
+    direction: ltr;
+    text-align: left;
+    padding-right: 1.5em;
+    padding-left: 0;
+}
+/* Live Preview */
+.cm-content.ltr-list .cm-list-item {
+    direction: ltr;
+    text-align: left;
+}
+
+/* move bullet visually */
+.cm-content.ltr-list .cm-formatting-list {
+    margin-left: 0;
+    margin-right: 6px;
+}
+/* ================= LTR CHECKLIST ================= */
+
+/* Reading View */
+.markdown-rendered.ltr-checklist .task-list-item {
+    direction: ltr;
+    text-align: left;
+}
+
+.markdown-rendered.ltr-checklist .task-list-item-checkbox {
+    margin-right: 0;
+    margin-left: 8px;
+}
+
+/* Live Preview */
+.cm-content.ltr-checklist .cm-list-item {
+    direction: ltr;
+    text-align: left;
+}
+
+.cm-content.ltr-checklist input[type="checkbox"] {
+    margin-right: 0;
+    margin-left: 8px;
+}
+/* Comprehensive ltr Class */
+.ltr-everything * {
+    direction: ltr !important;
+    text-align: left !important;
+}
+
+.ltr-everything .external-link {
+  background-image: none;
+  padding-right: 0px;
+  padding-left: 0px;
+}
+
+.ltr-everything ul,
+.ltr-everything ol {
+    padding-right: 20px !important;
+    padding-left: 0 !important;
+}
+
+.ltr-everything .task-list-item-checkbox {
+    margin-right: 0 !important;
+    margin-left: 8px !important;
+}
+/* ltr icons */
+:is(.ltr-everything, .ltr-title) :is(.icon-wrapper, pp-title-icon) {
+    direction: ltr;
+    padding-right: var(--right-padding-icon, 16px) !important;
+}
+/* ltr Metadata Properties*/
+:is(.markdown-preview-view, .markdown-source-view).ltr-everything .metadata-container { direction: ltr !important; }
+:is(.markdown-preview-view, .markdown-source-view).ltr-everything .metadata-container { text-align: left !important; }
+/* =============================================== */
+/* CENTER CLASSES */
 /* =============================================== */
 .center-everything * {
   text-align: center !important;

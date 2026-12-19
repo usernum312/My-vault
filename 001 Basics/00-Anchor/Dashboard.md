@@ -86,7 +86,7 @@ if (tasks.length > 0) {
     }
 }
 ```
-## [[001 Dashboards|Dashboard]]
+## [[D-Komorebi|Dashboard]]
 
 - Basic files
     - [[001 Dashboards]]

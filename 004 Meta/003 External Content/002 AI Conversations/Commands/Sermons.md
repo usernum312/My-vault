@@ -1,5 +1,4 @@
 ---
-schedule: daily 06:00
 description: An order that presents sermons and quotes about asceticism in this world and desire for the afterlife, inspired by the sayings of the righteous predecessors.
 ---
 

@@ -10,9 +10,13 @@ filters:
 views:
   - type: cards
     name: Table
+    groupBy:
+      property: Categories
+      direction: ASC
     order:
       - file.name
       - Categories
+    sort: []
     cardSize: 210
     image: note.banner
     imageAspectRatio: 0.4

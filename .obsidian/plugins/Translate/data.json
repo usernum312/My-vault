@@ -29,6 +29,7 @@
   "translateAtOnce": false,
   "translateEverything": false,
   "translationUnit": "line",
+  "instantApplyCache": true,
   "imageDynamicBackground": true,
   "imageAdaptiveFont": true
 }

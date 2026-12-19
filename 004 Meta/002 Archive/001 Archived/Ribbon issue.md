@@ -21,7 +21,7 @@ this.addRibbonIcon('brain', 'AI Assistant', () => {
     this.openChatPage();
   });
 I don't want to delete them from the code, nor do I want to hide them using CSS. I just want to fix this problem. This issue occurs with my plugin, and I think the reason is that it's always trying to create the icon in the ribbon. When I ran the application, I found it already active..
-Obsidian has the ability to hide them, and this is done by modifying a core file in mCydian called WorkSpace.Json, and on the phone it's called WorkSpaceMobile.Json It sets the correct value for what will be hidden and the incorrect value for what will not be hidden:
+Obsidian has the ability to hide them, and this is done by modifying a core file in obsidian called WorkSpace.Json, and on the phone it's called mobile-workspace.Json It sets the correct value for what will be hidden and the incorrect value for what will not be hidden:
 "left-ribbon": {
     "hiddenItems": {
       "audio-recorder:Start/stop recording": false,

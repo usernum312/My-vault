@@ -16,6 +16,8 @@
   --page-blue: #3f76ed;
   --page-black: #0A0A0A;
   --grid-size: 32px;
+
+  /* style applying */
   ::selection, [class*="cm-"] ::selection { background-color: var(--text-selection-bg); }
   :is(.page-white, .page-manila, .page-blueprint, .page-black, .pen-white, .pen-blue, .pen-red, .pen-green, .pen-black, .pen-gray, .pen-purple, .pen-yellow) {
   --accent-color-trans-absolute: rgb(from var(--accent-color-trans) r g b / 50%);
@@ -37,6 +39,7 @@
   --h4-color: var(--accent-color);
   --h5-color: var(--accent-color);
   --h6-color: var(--accent-color);
+  --inline-title-color: var(--accent-color);
   --metadata-input-background-active: var(--accent-color-trans);
   --metadata-label-background-active: var(--accent-color-trans);
   --metadata-label-text-color: var(--accent-color);
@@ -61,16 +64,12 @@
   --list-marker-color: var(--accent-color);
   --metadata-content: color-mix(in srgb, var(--accent-color) 10%, var(--background-primary));
   .metadata-property:focus-within {  box-shadow: 0 0 0 2px var(--accent-color-trans-absolute) !important;  }
+  .cm-highlight, mark { background-color: var(--text-highlight-bg); }
   .metadata-content { background-color: var(--metadata-content); }
   }
   
   /* ================== ENHANCED IMAGE RECOLORING ================== */
   /* Apply to ALL container elements with the color-images class */
-  .color-images,
-  .color-images .markdown-preview-view,
-  .color-images .markdown-reading-view {
-    /* This ensures the class propagates */
-  }
   
   /* Target images in various contexts */
   .color-images img,

@@ -50,7 +50,7 @@
 }
 
 :is(.markdown-preview-view, .markdown-source-view) {
-  .metadata-content:not(:has([data-property-key="memorizing the quran"], [data-property-key="read quran"], [data-property-key="number of pages (reading)"], [data-property-key="number of pages (memorizing)"], [data-property-key="book"], [data-property-key="topic"], [data-property-key="main categories"], [data-property-key="time"], [data-property-key="tags"], [data-property-key="status"], [data-property-key="author"], [data-property-key="link source"], [data-property-key="categories"], [data-property-key="youtnote"], [data-property-key="link pages"], [data-property-key="translate"], [data-property-key="description"], [data-property-key="tools"])) {
+  .metadata-content:not(:has([data-property-key="memorizing the quran"], [data-property-key="read quran"], [data-property-key="number of pages (reading)"], [data-property-key="number of pages (memorizing)"], [data-property-key="book"], [data-property-key="topic"], [data-property-key="main categories"], [data-property-key="time"], [data-property-key="tags"], [data-property-key="status"], [data-property-key="author"], [data-property-key="link source"], [data-property-key="categories"], [data-property-key="youtnote"], [data-property-key="link pages"], [data-property-key="translate"], [data-property-key="description"], [data-property-key="tools"], [data-property-key=""])) {
     background: none;
     display: var(--meta-display, revert);
   }
@@ -105,13 +105,14 @@
 }
 /* ===============================================
    hide ribbon items
-   ===============================================*/
-.side-dock-ribbon-action[aria-label="AI Assistant"] { display: none !important; }
-.side-dock-ribbon-action[aria-label="Open AI Chat Page"] { display: none !important; }
+   ===============================================*
+.side-dock-ribbon-action[aria-label="Unneeded Item LabelText"] { display: none !important; }
+.side-dock-ribbon-action[aria-label="Unneeded Item LabelText"] { display: none !important; }
+.side-dock-ribbon-action[aria-label="Unneeded Item LabelText"] { display: none !important; }
 
 /* ===============================================
    Remove blur/gradient from the sidebar panel
    ===============================================*/
-.workspace-drawer [data-type="prayer-panel-view"]::after { background-image: none !important; }
 .workspace-drawer [data-type="transcript-view"]::after { background-image: none !important; }
+.workspace-drawer [data-type="prayer-panel-view"]::after { background-image: none !important; }
 .workspace-drawer :has([aria-label="Tj Notes"]) [data-type="markdown"]::after { background-image: none !important; }

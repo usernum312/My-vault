@@ -251,20 +251,20 @@
       },
       "left-ribbon": {
         "hiddenItems": {
-          "audio-recorder:Start/stop recording": false,
           "switcher:Open quick switcher": true,
           "canvas:Create new canvas": true,
           "templates:Insert template": true,
           "command-palette:Open command palette": true,
           "bases:Create new base": true,
-          "graph:Open graph view": false,
-          "obsidian-excalidraw-plugin:New drawing": false,
+          "obsidian-excalidraw-plugin:New drawing": true,
           "daily-notes:Open today's daily note": true,
           "zk-prefixer:Create new unique note": true,
-          "random-note:Open random note": false,
           "Ai-Assistant:AI Assistant": true,
           "Ai-Assistant:Open AI Chat Page": true,
+          "audio-recorder:Start/stop recording": false,
+          "graph:Open graph view": false,
           "youtnotes:Create new Youtnote": false,
+          "random-note:Open random note": false,
           "workspaces:Manage workspace layouts": false
         }
       },
@@ -287,8 +287,8 @@
                 "state": {
                   "type": "markdown",
                   "state": {
-                    "file": "003 Daily/001 Active Diaries/2026-12-01.md",
-                    "mode": "preview",
+                    "file": "003 Daily/001 Active Diaries/2026-12-19.md",
+                    "mode": "source",
                     "source": false,
                     "backlinks": false
                   },
@@ -296,7 +296,7 @@
                   "icon": "lucide-calendar-minus-2",
                   "title": "2026-09-22"
                 },
-                "title": "2026-12-01"
+                "title": "2026-12-19"
               }
             ],
             "currentTab": 0
@@ -445,7 +445,7 @@
             "state": {
               "type": "file-properties",
               "state": {
-                "file": ""
+                "file": "002 Notes/003 Pocket Notes/APPs.md"
               },
               "icon": "lucide-info",
               "title": "File properties"
@@ -492,20 +492,20 @@
       },
       "left-ribbon": {
         "hiddenItems": {
-          "audio-recorder:Start/stop recording": false,
           "switcher:Open quick switcher": true,
           "canvas:Create new canvas": true,
           "templates:Insert template": true,
           "command-palette:Open command palette": true,
           "bases:Create new base": true,
-          "graph:Open graph view": false,
-          "obsidian-excalidraw-plugin:New drawing": false,
+          "obsidian-excalidraw-plugin:New drawing": true,
           "daily-notes:Open today's daily note": true,
           "zk-prefixer:Create new unique note": true,
-          "random-note:Open random note": false,
           "Ai-Assistant:AI Assistant": true,
           "Ai-Assistant:Open AI Chat Page": true,
+          "audio-recorder:Start/stop recording": false,
+          "graph:Open graph view": false,
           "youtnotes:Create new Youtnote": false,
+          "random-note:Open random note": false,
           "workspaces:Manage workspace layouts": false
         }
       },
@@ -723,20 +723,20 @@
       },
       "left-ribbon": {
         "hiddenItems": {
-          "audio-recorder:Start/stop recording": false,
           "switcher:Open quick switcher": true,
           "canvas:Create new canvas": true,
           "templates:Insert template": true,
           "command-palette:Open command palette": true,
           "bases:Create new base": true,
-          "graph:Open graph view": false,
-          "obsidian-excalidraw-plugin:New drawing": false,
+          "obsidian-excalidraw-plugin:New drawing": true,
           "daily-notes:Open today's daily note": true,
           "zk-prefixer:Create new unique note": true,
-          "random-note:Open random note": false,
           "Ai-Assistant:AI Assistant": true,
           "Ai-Assistant:Open AI Chat Page": true,
+          "audio-recorder:Start/stop recording": false,
+          "graph:Open graph view": false,
           "youtnotes:Create new Youtnote": false,
+          "random-note:Open random note": false,
           "workspaces:Manage workspace layouts": false
         }
       },
@@ -980,20 +980,20 @@
       },
       "left-ribbon": {
         "hiddenItems": {
-          "audio-recorder:Start/stop recording": false,
           "switcher:Open quick switcher": true,
           "canvas:Create new canvas": true,
           "templates:Insert template": true,
           "command-palette:Open command palette": true,
           "bases:Create new base": true,
-          "graph:Open graph view": false,
-          "obsidian-excalidraw-plugin:New drawing": false,
+          "obsidian-excalidraw-plugin:New drawing": true,
           "daily-notes:Open today's daily note": true,
           "zk-prefixer:Create new unique note": true,
-          "random-note:Open random note": false,
           "Ai-Assistant:AI Assistant": true,
           "Ai-Assistant:Open AI Chat Page": true,
+          "audio-recorder:Start/stop recording": false,
+          "graph:Open graph view": false,
           "youtnotes:Create new Youtnote": false,
+          "random-note:Open random note": false,
           "workspaces:Manage workspace layouts": false
         }
       },
@@ -1237,20 +1237,20 @@
       },
       "left-ribbon": {
         "hiddenItems": {
-          "audio-recorder:Start/stop recording": false,
           "switcher:Open quick switcher": true,
           "canvas:Create new canvas": true,
           "templates:Insert template": true,
           "command-palette:Open command palette": true,
           "bases:Create new base": true,
-          "graph:Open graph view": false,
-          "obsidian-excalidraw-plugin:New drawing": false,
+          "obsidian-excalidraw-plugin:New drawing": true,
           "daily-notes:Open today's daily note": true,
           "zk-prefixer:Create new unique note": true,
-          "random-note:Open random note": false,
           "Ai-Assistant:AI Assistant": true,
           "Ai-Assistant:Open AI Chat Page": true,
+          "audio-recorder:Start/stop recording": false,
+          "graph:Open graph view": false,
           "youtnotes:Create new Youtnote": false,
+          "random-note:Open random note": false,
           "workspaces:Manage workspace layouts": false
         }
       },
@@ -1497,20 +1497,20 @@
       },
       "left-ribbon": {
         "hiddenItems": {
-          "audio-recorder:Start/stop recording": false,
           "switcher:Open quick switcher": true,
           "canvas:Create new canvas": true,
           "templates:Insert template": true,
           "command-palette:Open command palette": true,
           "bases:Create new base": true,
-          "graph:Open graph view": false,
-          "obsidian-excalidraw-plugin:New drawing": false,
+          "obsidian-excalidraw-plugin:New drawing": true,
           "daily-notes:Open today's daily note": true,
           "zk-prefixer:Create new unique note": true,
-          "random-note:Open random note": false,
           "Ai-Assistant:AI Assistant": true,
           "Ai-Assistant:Open AI Chat Page": true,
+          "audio-recorder:Start/stop recording": false,
+          "graph:Open graph view": false,
           "youtnotes:Create new Youtnote": false,
+          "random-note:Open random note": false,
           "workspaces:Manage workspace layouts": false
         }
       },

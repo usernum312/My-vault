@@ -59,7 +59,7 @@ let oneGoal = allGoals[0];
 const h6Style = "margin-top: 5px; padding-bottom: 5px; font-size: 0.95rem; font-weight: 400;";
 
 if (allGoals.length === 1) {
-    dv.el("span", "هدف الأسبوع الحالي: " + oneGoal, { attr: { style: "" } });
+    dv.el("span", "هدف الأسبوع الحالي: " + oneGoal, { attr: { style: "display: inline-flex;" } });
 }
 else if (allGoals.length > 1) {
     dv.el("h6", "🎯 أهداف الأسبوع الحالي:", { attr: { style: h6Style } });

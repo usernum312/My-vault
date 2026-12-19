@@ -1,0 +1,72 @@
+---
+cssclasses:
+  - ltr-everything
+  - dashboard-listed
+icon: lucide-circle-fading-arrow-up
+---
+##### Tablet
+###### APPs
+- obsidian
+- waterfox
+- killnote
+- Forest
+- Fadjr
+##### Other phone
+###### APPs
+- tarteel
+- waterfox
+- sleep cycle
+- telegram
+- fadjr
+- تراث
+- ورش
+- آية
+##### [[YouTube channels]]
+- Dros Online
+- Islam Younis AI
+- عبد المجيد الحميد AI
+- Anas Education (nmap)
+- اكاديميه ترميز
+- علاء الروحي 
+- محمد غنايم 
+- مصعب يحيى
+- فداءالدين
+- عبد الرحمن بابقي 
+- حسام ابو مريم 
+- طحالب
+- سبانخ
+- كودا 
+- اتعلم ببساطه 
+- انس-عابر
+- 180 درجه 
+- الساخر الهادف
+- كلمه طيبه 
+- اتشرو (الرسم) 
+- حليب هكر
+- دماغ مبرمج
+- درند
+- اوسطة
+- صحيح برمجه 
+- وزاره الدفاع العقدي 
+- What next? ماذا بعد
+- ايه المشكله
+- متعلم - Mutalim
+- know Islam 
+- kasem
+- Karim Esmail
+- Ahmad Ehab
+- Anas Action 
+- Hamed el Webari
+- Amir Mounir
+- Muhammad Shabke
+- Ana Anas
+- M2M
+- Cerizen
+- Caneman4R
+- OctoCode
+- Dopamicaffeine
+- AliMoAli
+- knoozTube
+- Yasser Mamdouh
+- Adam
+- 3mmarTV

@@ -28,6 +28,8 @@ views:
     groupBy:
       property: file.folder
       direction: ASC
+    order:
+      - file.name
     sort:
       - property: file.folder
         direction: ASC

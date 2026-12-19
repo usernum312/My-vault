@@ -2,11 +2,14 @@
 cssclasses:
   - metadata-no-actions
   - center-title
+ui: preview-force
 icon: lucide-grid
 link pages:
   - "[[My Tools]]"
+Categories:
+  - "[[Management|Management]]"
 ---
-![[Auto-run scripts]]
+![[Auto-run scripts]]![[Tracker Q]]
 ```dataviewjs
 // 1. مصفوفة التطبيقات
 const apps = [

@@ -1664,7 +1664,7 @@ module.exports = class StyleshVault extends Plugin {
                     return;
                 }
             } catch (err) {
-                console.warn("SVG inline injection failed, falling back to img:", err);
+                //console.warn("SVG inline injection failed, falling back to img:", err);
             }
         }
 
@@ -2303,6 +2303,31 @@ module.exports = class StyleshVault extends Plugin {
         return shown;
     }
 
+    // Stacked tabs: Obsidian orders the native icon with CSS (close button
+    // first, then icon, then title). Our replacement element must sit in the
+    // native icon's slot, not just before the title, or the icon/X swap.
+    _placeInNativeSlot(inner, el) {
+        var native = inner.querySelector(".workspace-tab-header-inner-icon");
+        if (!native || !el) return;
+        if (native.nextSibling !== el && native.parentNode === inner) {
+            inner.insertBefore(el, native.nextSibling);
+        }
+        try {
+            var win = inner.ownerDocument.defaultView || window;
+            var ord = win.getComputedStyle(native).order;
+            if (ord !== undefined && ord !== "") el.style.order = ord;
+        } catch (e) {}
+    }
+
+    // Flat tabs: icon goes right before the title with no CSS order override
+    // (left over from stacked mode, it would push the icon behind the X).
+    _placeInFlatSlot(inner, el) {
+        if (!el) return;
+        el.style.order = "";
+        var titleEl = inner.querySelector(".workspace-tab-header-inner-title");
+        if (titleEl && el.nextSibling !== titleEl) inner.insertBefore(el, titleEl);
+    }
+
     _mirrorLeafIcons(leaf) {
         var self  = this;
         var tabEl = leaf.tabHeaderEl;
@@ -2330,6 +2355,8 @@ module.exports = class StyleshVault extends Plugin {
                 if (titleEl) inner.insertBefore(mirror, titleEl);
                 else inner.appendChild(mirror);
             }
+            if (tabEl.closest(".mod-stacked")) self._placeInNativeSlot(inner, mirror);
+            else self._placeInFlatSlot(inner, mirror);
             if (mirror.hasAttribute("data-icon")) {
                 mirror.removeAttribute("data-icon");
                 mirror.removeAttribute("data-pp-sig");
@@ -2479,6 +2506,16 @@ module.exports = class StyleshVault extends Plugin {
             tabEl.querySelector(".workspace-tab-header-inner-icon");
         if (!iconContainer) return;
 
+        // Remove leftovers from flat mode / mirror mode so only one icon shows
+        // (custom icon draws inside the native container in stacked tabs).
+        tabEl.querySelectorAll(".pp-tab-icon").forEach(function(el) {
+            if (iconValue || !el.hasAttribute("data-pp-mirror")) el.remove();
+        });
+        if (iconContainer.style.display === "none" &&
+            !tabEl.hasAttribute("data-pp-mirrored")) {
+            iconContainer.style.display = "";
+        }
+
         if (iconValue) {
             if (tabEl.getAttribute("data-pp-icon") !== iconValue) {
                 tabEl.setAttribute("data-pp-icon", iconValue);
@@ -2498,6 +2535,24 @@ module.exports = class StyleshVault extends Plugin {
 
         var defaultIcon  = container.querySelector(".workspace-tab-header-inner-icon");
         var customIconEl = container.querySelector(".pp-tab-icon");
+
+        // Coming back from stacked mode: the native container still holds the
+        // custom icon drawn there. Reset it to the native icon.
+        if (tabEl.hasAttribute("data-pp-icon") && defaultIcon) {
+            tabEl.removeAttribute("data-pp-icon");
+            var _fid = "lucide-file";
+            try {
+                var _lf = this.app.workspace.getLeavesOfType("markdown")
+                    .concat(this.app.workspace.getLeavesOfType("image"))
+                    .find(function(l) { return l.tabHeaderEl === tabEl; });
+                if (_lf && _lf.view) {
+                    var _fn = _lf.view._pp_origGetIcon || _lf.view.getIcon;
+                    if (typeof _fn === "function") _fid = _fn.call(_lf.view) || _fid;
+                }
+            } catch (e) {}
+            setIcon(defaultIcon, _fid);
+        }
+        if (customIconEl) this._placeInFlatSlot(container, customIconEl);
 
         if (iconValue) {
             if (defaultIcon) defaultIcon.style.display = "none";

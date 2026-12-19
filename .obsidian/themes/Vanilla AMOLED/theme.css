@@ -2,6 +2,20 @@
    BASE THEME COLORS
 ========================= */
 
+body {
+  --top-margin-icon: 10px;
+  --table-border-width: 2px;
+	--hr-color: var(--color-base-60);
+	--neon-color: var(--hr-line-color);
+	--marker-color: var(--color-base-70);
+	--hr-line-color: var(--color-base-60);
+	--hr-star-color: var(--color-base-100);
+	--background-primary: var(--color-base-00);
+	--background-modifier-border: var(--color-base-25);
+	--collapse-icon-color-collapsed: var(--color-base-70);
+	pre, .HyperMD-codeblock { background-color: var(--color-base-10) !important; }
+}
+
 .theme-dark {
 	--color-base-00: #000;
 	--color-base-05: #000;
@@ -15,27 +29,14 @@
 	--color-base-60: #999;
 	--color-base-70: #bbb;
 	--color-base-100: #fff;
-	--top-margin-icon: 10px;
-	--marker-color: var(--color-base-100);
-	--background-primary: var(--color-base-00);
-	--background-secondary: var(--color-base-05);
-	--titlebar-background: var(--color-base-00);
-	--titlebar-background-focused: var(--color-base-10);
-	--background-modifier-border:var(--color-base-25);
-  --hr-color: var(--color-base-60);
-	--hr-line-color: var(--color-base-60);
-  --hr-star-color: var(--color-base-100);
-  --neon-color: var(--hr-line-color);
   --text-highlight-bg: #235F7E;
-  --table-border-width: 2px;
-  --collapse-icon-color-collapsed: var(--color-base-70);
-  pre,.HyperMD-codeblock { background-color: var(--color-base-10) !important; }
+	--background-secondary: var(--color-base-05);
 }
 .theme-light {
 	--color-base-00: #fffbf3;
 	--color-base-05: #fcf9f2;
 	--color-base-10: #f5efe2;
-	--color-base-20: #eaded0;
+	--color-base-20: #F8EFE4;
 	--color-base-25: #dfc8be;
 	--color-base-30: #e8dcc8;
 	--color-base-35: #c99b9b;
@@ -44,21 +45,14 @@
 	--color-base-60: #964B4B;
 	--color-base-70: #8D5463;
 	--color-base-100: #771000;
-	--top-margin-icon: 10px;
-	--marker-color: var(--color-base-70);
-	--background-primary: var(--color-base-00);
-	--background-secondary: var(--color-base-05);
-	--titlebar-background: var(--color-base-00);
-	--titlebar-background-focused: var(--color-base-10);
-	--background-modifier-border: var(--color-base-25);
-	--hr-color: var(--color-base-60);
-	--hr-line-color: var(--color-base-60);
-	--hr-star-color: var(--color-base-100);
-	--neon-color: var(--hr-line-color);
 	--text-highlight-bg: #Fc9b9b50;
-  --text-selection-bg: var(--color-base-20)
-	--table-border-width: 2px;
-	--collapse-icon-color-collapsed: var(--color-base-70);
-	pre, .HyperMD-codeblock { background-color: var(--color-base-10) !important; }
+  --text-selection-bg: #c99b9b50;
+  --h1-color: var(--color-base-35);
+  --h2-color: var(--color-base-35);
+  --h3-color: var(--color-base-35);
+  --h4-color: var(--color-base-35);
+  --h5-color: var(--color-base-35);
+  --h6-color: var(--color-base-35);
+  .icon-wrapper { --text-normal: var(--color-base-35); }
 }
 .workspace-drawer.is-pinned .workspace-drawer-header-icon.mod-pin {color: var(--color-base-60);}

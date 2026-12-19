@@ -10,7 +10,7 @@ Categories:
   - "[[001 Dashboards|MOC]]"
 ---
 ## [[Quests|Tasks]]
-![[Kanaban]]
+![[Kanban]]
 ## Days
 ```base
 views:

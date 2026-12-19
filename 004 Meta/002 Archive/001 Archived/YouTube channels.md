@@ -1,5 +1,9 @@
 ---
 icon: lucide-circle-play
+cssclasses:
+  - pen-red
+link pages:
+  - "[[To Migration]]"
 ---
 ###### قنوات دينية
 -  https://m.youtube.com/@tabseira
@@ -47,6 +51,10 @@ icon: lucide-circle-play
 
 - https://m.youtube.com/@zedhacking
 
+- https://youtube.com/@besh0x79
+
+- https://youtube.com/@Osratman
+
 ###### قنوات التقنية
 - https://www.youtube.com/@Hxer0
 
@@ -65,3 +73,5 @@ icon: lucide-circle-play
 - https://youtube.com/@introvert_programmer
 
 - https://youtube.com/@pythonarab
+
+- https://youtube.com/@Saybaraniyat

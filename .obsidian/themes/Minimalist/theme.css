@@ -69,10 +69,10 @@ body {
   --table-drag-handle-color-active: var(--text-accent);
   --table-add-button-border-width: 0px;
   --file-margins-y: var(--size-4-2);
-  --link-external-color: var(--links-color);
-  --link-color: var(--links-color);
-  --link-color-hover: var(--links-color-hover, var(--links-color));
-  --link-external-color-hover: var(--links-color-hover, var(--links-color));
+  --link-color: var(--links-color, initial);
+  --link-external-color: var(--links-color, initial);
+  --link-color-hover: var(--links-color-hover, var(--links-color, initial));
+  --link-external-color-hover: var(--links-color-hover, var(--links-color, initial));
   --base-h: 0;
   --base-s: 0%;
   --base-l: 0%;

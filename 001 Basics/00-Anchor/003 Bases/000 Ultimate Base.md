@@ -36,9 +36,14 @@ views:
     cardSize: 200
 
 ```
+<!--
+formulas:
+  abanner: >-
+	if(banner,link(banner),link(file.embeds.concat(file.links).filter(value.toString().lower().containsAny(".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".svg"))[0]))
+	-->
 ## [[DASHBOARD|MY PROJECTS]]
 ![[002 My projects]]
-## [[MY NOTES]]
+## [[My Notes]]
 ![[My Notes]]
 ## THE TRACKER
 ![[Tracker A]]

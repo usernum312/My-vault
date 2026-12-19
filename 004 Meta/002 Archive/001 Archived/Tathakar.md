@@ -23,7 +23,7 @@ link pages:
   - "[[Last Time Events]]"
 ---
 #### مما هو يبكي القلوب
-![](https://youtu.be/z3hV5dPTj-U)
+![دعاء يذيب قساوة القلب](https://youtu.be/z3hV5dPTj-U)
 
 ![](https://youtu.be/UTo9d2i_3VY)
 ![](https://youtu.be/FuM6-iJxgGc)
@@ -31,3 +31,4 @@ link pages:
 ![](https://youtu.be/PZF-Dkzi4Lg?t=4930)
 ![](https://youtu.be/yqOJ8gDpgww?t=3606)
 ![](https://youtu.be/zTtENLhag6g?t=599)
+![افكار لصدقات جارية](https://www.youtube.com/embed/nh7oxTVaVOA)

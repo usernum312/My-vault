@@ -1,4 +1,4 @@
-const { Plugin, PluginSettingTab, Setting, MarkdownView, MarkdownRenderer, Component, Notice, Modal, normalizePath } = require('obsidian');
+const { Plugin, PluginSettingTab, Setting, MarkdownView, MarkdownRenderer, Component, Notice, Modal, normalizePath, requestUrl } = require('obsidian');
 
 const DEFAULT_SETTINGS = {
     doNotTranslate: [],
@@ -2782,6 +2782,10 @@ Example: [{"original":"Hello","x":0.1,"y":0.05,"w":0.4,"h":0.08,"color":"#ffffff
             }
         }
 
+        // 1b) saved sentence by sentence earlier (long line / lost markers): no request needed
+        const fromSentences = this.translateLineFromSentences(nodes, opts);
+        if (fromSentences) return { texts: fromSentences, cached: true };
+
         // 2) ask the service for the whole line
         const multi = idx.length > 1;
         let payload = multi
@@ -3155,6 +3159,23 @@ Example: [{"original":"Hello","x":0.1,"y":0.05,"w":0.4,"h":0.08,"color":"#ffffff
         return parts.join('');
     }
 
+    /**
+     * A line with formatted pieces (or one too long for a request) can end up cached sentence by
+     * sentence only, with no line entry. Read those sentences back; null if any is missing.
+     */
+    translateLineFromSentences(nodes, opts = {}) {
+        const filled = nodes.filter(t => t.trim());
+        if (filled.length < 2 && filled.join('').trim().length <= this.settings.maxChunkSize / 2) return null;
+        const out = [];
+        for (const t of nodes) {
+            if (!t.trim()) { out.push(t); continue; }
+            const r = this.translateSegmentCached(t.trim(), opts);
+            if (r === null) return null;
+            out.push(t.match(/^\s*/)[0] + r + t.match(/\s*$/)[0]);
+        }
+        return out;
+    }
+
     /** One line from the cache (texts for every node of the line) or null. */
     translateLineGroupCached(nodes, opts = {}) {
         const lang = this.settings.targetLanguage;
@@ -3206,7 +3227,7 @@ Example: [{"original":"Hello","x":0.1,"y":0.05,"w":0.4,"h":0.08,"color":"#ffffff
                 return texts;
             }
         }
-        return null;
+        return this.translateLineFromSentences(nodes, opts);
     }
 
     translateForeignWordCached(word, owner = null) {
@@ -3657,9 +3678,15 @@ Example: [{"original":"Hello","x":0.1,"y":0.05,"w":0.4,"h":0.08,"color":"#ffffff
     async translateWithGoogle(text) {
         const sourceLang = this.getSourceLang(text);
         const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${this.settings.targetLanguage}&dt=t&format=html&q=${encodeURIComponent(text)}`;
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error(`Google Translate HTTP ${resp.status}`);
-        const data = await resp.json();
+        let data;
+        try {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(`Google Translate HTTP ${resp.status}`);
+            data = await resp.json();
+        } catch (e) {
+            const r = await requestUrl({ url, method: 'GET' });
+            data = r.json;
+        }
         if (!Array.isArray(data?.[0])) throw new Error('Unexpected Google response');
         // Google returns the text in segments and sometimes drops the whitespace between them:
         // give back the whitespace the original segment had, otherwise words get glued together.

@@ -7,13 +7,7 @@
   "autoCheckHealth": false,
   "timeoutMs": 1800000,
   "showTokenCounter": true,
-  "shortcuts": {
-    "newConversation": "Ctrl+Shift+N",
-    "attachFile": "Ctrl+Shift+F",
-    "settings": "Ctrl+Shift+S",
-    "toggleTokenCounter": "Ctrl+Shift+T",
-    "saveConversation": "Ctrl+S"
-  },
+  "shortcuts": {},
   "conversationsFolder": "004 Meta/003 External Content/002 AI Conversations/Ai Chat Archive",
   "aiFolder": "004 Meta/003 External Content/002 AI Conversations",
   "soulInjection": true,
@@ -25,23 +19,14 @@
   "chatSearchSource": "both",
   "scheduledCommandsEnabled": true,
   "scheduleLastRun": {},
-  "commandSchedules": [
-    {
-      "id": "smwno93jljqhm",
-      "command": "Sermons",
-      "sessionId": "1794636952689",
-      "schedule": "daily 06:00",
-      "extra": "",
-      "last": "2026-12-01T06:00"
-    }
-  ],
+  "commandSchedules": [],
   "aiNotifications": true,
   "contextCompression": true,
   "contextCompressionThreshold": 50,
   "skillSuggestion": true,
-  "webSearchEnabled": false,
+  "webSearchEnabled": true,
   "webSearchSource": "auto",
-  "webSearchService": "",
+  "webSearchService": "brave",
   "searxngUrl": "",
   "mcpEnabled": true,
   "mcpServers": [
@@ -67,7 +52,9 @@
     }
   ],
   "planModeAvailable": true,
-  "permissionAllowFolders": [],
+  "permissionAllowFolders": [
+    "004 Meta/003 External Content/002 AI Conversations/Ai Writings"
+  ],
   "conversationBranching": true,
   "editingMessage": "overwrite",
   "currentMode": "cloud",
@@ -83,9 +70,9 @@
   "anthropicEndpoint": "https://api.anthropic.com/v1/messages",
   "customApiKey": "",
   "customModel": "",
-  "customEndpoint": "",
+  "customEndpoint": "https://api.deepseek.com/chat/completions",
   "customHeaders": "{}",
-  "customBodyTemplate": "{\"messages\": {{messages}}, \"model\": \"{{model}}\"}",
+  "customBodyTemplate": "",
   "inputPosition": "top",
   "autoNameConversations": true,
   "namingTemperature": 1,
@@ -172,11 +159,38 @@
     }
   ],
   "toggleStateIndex": 1,
+  "autosaveConversations": false,
+  "conversationNameTemplate": "{title}",
+  "toolsMode": "auto",
+  "keepUndoEntries": 3,
+  "hotkeyNoticeShown": true,
+  "notifyOnDone": true,
+  "notifyOnPermission": true,
+  "notifySound": true,
+  "notifyMinSeconds": 30,
+  "notifyOnlyWhenAway": false,
+  "reviewSurface": "window",
+  "maxToolIterations": 8,
+  "autoAcceptFolders": [
+    "004 Meta/003 External Content/002 AI Conversations/Ai Writings"
+  ],
+  "previewNewFiles": false,
+  "permissionMode": "ask",
+  "vaultSearchEnabled": true,
+  "vaultSearchExclude": [],
+  "vaultSearchIncludeChats": false,
+  "youtubeEnabled": true,
+  "youtubeFolder": "YouTube",
+  "youtubeLanguage": "en",
+  "promptCaching": true,
+  "customCommands": [],
+  "debugMode": false,
+  "defaultOpenArea": "sidebar",
   "allowDirectEditing": true,
   "streamingEnabled": {
     "local": true,
     "openai": false,
-    "gemini": false,
+    "gemini": true,
     "anthropic": true,
     "custom": true
   },
@@ -192,7 +206,8 @@
   "autoSaveConversations": false,
   "sessions": [],
   "toolPermissions": {
-    "file_read": "ask"
+    "file_read": "ask",
+    "fetch_page": "ask"
   },
   "messageCollapseEnabled": true
 }

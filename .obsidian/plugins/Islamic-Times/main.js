@@ -1,31 +1,6 @@
 /**
  * Prayer Times & Athan — Obsidian Plugin
- * SOME FEATURES (v2):
- *  - Feature 4: Notification Dashboard — dedicated full-screen modal that collects ALL
- *    today's pending reminders and displays them at a single user-chosen time.
- *    Settings: reminderMode ("sequential"|"dashboard"), dashboardTime ("HH:MM"),
- *    dashboardCommand (open manually via command palette).
- *    ReminderDashboardModal renders each reminder with Done / Postpone / ▶ Play buttons.
- *  - Feature 5: Custom per-reminder sound via sound: syntax.
- *    (@2026-05-15 before-maghrib 20m sound:Media/Sounds/reminder.mp3)
- *    (@2026-05-15 08:00 sound:Sounds/alert.mp3)
- *    Both regex patterns extended to capture optional sound: path.
- *    triggerReminderNotification + dashboard use customAudioPath preferentially.
- *  - Feature 8: Optional "spend time" / expiry via end: syntax.
- *    (@2026-05-15 08:00 end:08:30)
- *    (@2026-05-15 08:00 end:maghrib)
- *    (@2026-05-15 08:00 end:before-maghrib-20m)
- *    (@2026-05-15 before-maghrib 20m end:after-isha-10m sound:Media/Sounds/reminder.mp3)
- *    end: is optional and, when present, must come before sound:. Its value
- *    accepts a fixed HH:mm, a bare prayer/reference name, or a
- *    before/after-ref-Nm offset (see _parseEndSpec). Once "now" passes the
- *    resolved end: time, the reminder is expired: checkReminders() won't fire
- *    it, getUpcomingRemindersForToday() won't list it, and
- *    _getPostponedReminders() won't flag it as missed — even if never marked
- *    done. See _resolveEndTime / _isReminderExpired.
- */
-
-"use strict";
+ **/
 
 const {
 	Notice,
@@ -996,10 +971,12 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 		this.ignoredReminders = new Set();
 		this._pendingMissedKeys = new Set(); // late reminders held back by the startup handler
 		this._startupRunDone = false;        // true once the startup missed-reminder pass finished
+		this._loadShownToday().forEach(k => this.lastTriggered.vaultReminder.add(k)); // shown before a restart
 		// Per-session dismissed reminder keys (cleared at midnight with daily triggers)
 		this.dismissedReminders = new Set();
 		// Feature 4: reminders collected but not yet shown in dashboard mode
 		this._dashboardPending = [];
+		this._dashboardModal   = null; // single shared dashboard instance
 
 		// Register UI
 		this.addSettingTab(new PrayerSettingTab(this.app, this));
@@ -1535,7 +1512,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 				monthTimes:   json.data,
 				fetchedAtISO: new Date().toISOString(),
 			};
-			await this.saveSettings();
+			await this.savePrayerCache();
 
 			const todayData = json.data[todayIndex];
 			if (todayData?.timings) this._processDayData(todayData);
@@ -1610,7 +1587,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 			monthTimes:   [],
 			fetchedAtISO: new Date().toISOString(),
 		};
-		await this.saveSettings();
+		await this.savePrayerCache();
 	}
 
 	/** Fetch only the Hijri date from AlAdhan (hybrid mode). */
@@ -2611,12 +2588,13 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 		} catch (e) { return null; }
 	}
 
-	/**
+	/*
 	 * Feature 8: Compute the appropriate reference label for the current time.
 	 *  - Morning  (Fajr → Dhuhr):   "sunrise"
 	 *  - Evening  (Maghrib → ~00:30): "midnight"
 	 *  - Nighttime (~00:30 → Fajr):  "lastThird"
 	 * Falls back to stored setting when prayer times are unavailable.
+   * syntax (@2026-05-15 before-maghrib 20m end:after-isha-10m sound:Media/Sounds/reminder.mp3).
 	 */
 	_getDynamicReference() {
 		const times = this.prayerTimes || {};
@@ -2717,7 +2695,18 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 	/* ---- Settings persistence ----------------------------- */
 
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		const stored = await this.loadData();
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, stored);
+
+		// Fetched prayer times live in prayers.json, not in data.json
+		const fileCache = await this._readPrayerCache();
+		this._cacheInPrayersFile = !!fileCache;
+		if (fileCache) this.settings.cached = fileCache;
+		// One-time move of the cache that older versions kept in data.json
+		if (stored?.cached) {
+			if (fileCache) await this.saveSettings();
+			else await this.savePrayerCache();
+		}
 
 		// Backward-compatibility guards for fields added after initial release
 		if (this.settings.enableIqamaFeature === undefined) this.settings.enableIqamaFeature = false;
@@ -2749,7 +2738,41 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 	}
 
 	async saveSettings() {
-		await this.saveData(this.settings);
+		const data = { ...this.settings };
+		// Keep the cache in data.json only if it could not be written to prayers.json
+		if (this._cacheInPrayersFile) delete data.cached;
+		await this.saveData(data);
+	}
+
+	/* ---- Prayer times cache (prayers.json) ----------------- */
+
+	_prayerCachePath() {
+		return `${this.manifest.dir}/prayers.json`;
+	}
+
+	/** Returns the saved cache, or null if the file is missing or unreadable. */
+	async _readPrayerCache() {
+		try {
+			const path = this._prayerCachePath();
+			if (!(await this.app.vault.adapter.exists(path))) return null;
+			const cache = JSON.parse(await this.app.vault.adapter.read(path));
+			return Array.isArray(cache?.monthTimes) ? cache : null;
+		} catch (err) {
+			console.warn("Prayer Times: could not read prayers.json", err);
+			return null;
+		}
+	}
+
+	async savePrayerCache() {
+		try {
+			await this.app.vault.adapter.write(this._prayerCachePath(), JSON.stringify(this.settings.cached, null, 2));
+			this._cacheInPrayersFile = true;
+		} catch (err) {
+			console.warn("Prayer Times: could not write prayers.json", err);
+			this._cacheInPrayersFile = false;
+		}
+		// Rewrites data.json without the cache (or with it, as a fallback)
+		await this.saveSettings();
 	}
 
 	/* ---- CSS injection ------------------------------------- */
@@ -3150,8 +3173,8 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 			// image embed or a giant one-line table) looking for a closing ")" that isn't
 			// there — a defensive cap, regardless of whether that was the actual cause of
 			// any slowdown/freeze.
-			const regex1 = /\(@(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2})((?:(?!\)).){0,200})\)/g;
-			const regex2 = /\(@(\d{4}-\d{2}-\d{2})\s+(before|after)-([a-zA-Z-]+)\s+(\d+)m((?:(?!\)).){0,200})\)/g;
+			const regex1 = /\(@(\d{4}-\d{2}-\d{2}|[Tt]oday)\s+(\d{1,2}:\d{2})((?:(?!\)).){0,200})\)/g;
+			const regex2 = /\(@(\d{4}-\d{2}-\d{2}|[Tt]oday)\s+(before|after)-([a-zA-Z-]+)\s+(\d+)m((?:(?!\)).){0,200})\)/g;
 
 			lines.forEach((lineText, lineIndex) => {
 				// Fast path: skip regex entirely for the vast majority of lines that
@@ -3169,7 +3192,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 						const { endTime, customAudioPath } = this._parseTrailingModifiers(match[3]);
 						fileReminders.push({
 							file: file.path, line: lineIndex, text: lineText,
-							date: match[1], time: match[2],
+							...this._resolveDateToken(match[1]), time: match[2],
 							endTime, // Feature 8
 							customAudioPath, // Feature 5
 							type: "fixed", originalLine: lineText, completed: isCompleted,
@@ -3181,7 +3204,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 						const { endTime, customAudioPath } = this._parseTrailingModifiers(match[5]);
 						fileReminders.push({
 							file: file.path, line: lineIndex, text: lineText,
-							date: match[1], direction: match[2], ref: match[3], offset: match[4],
+							...this._resolveDateToken(match[1]), direction: match[2], ref: match[3], offset: match[4],
 							endTime, // Feature 8
 							customAudioPath, // Feature 5
 							type: "relative", originalLine: lineText, completed: isCompleted,
@@ -3201,6 +3224,34 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 		} catch (e) {
 			console.error("Error scanning file for reminders:", e);
 		}
+	}
+
+	/** "today" becomes a real date immediately, so every code path sees it. */
+	_resolveDateToken(token) {
+		const isToday = token.toLowerCase() === "today";
+		return { date: isToday ? localISODate(new Date()) : token, isToday };
+	}
+
+	/** Remember shown "today" reminders across app restarts (current day only). */
+	_loadShownToday() {
+		try {
+			const saved = JSON.parse(window.localStorage.getItem(this._shownStorageKey()) || "[]");
+			const prefix = `${localISODate(new Date())}:`;
+			return saved.filter(k => k.startsWith(prefix));
+		} catch { return []; }
+	}
+
+	_rememberShown(reminder) {
+		if (!reminder.isToday) return;
+		try {
+			const keys = new Set(this._loadShownToday());
+			keys.add(this._generateReminderKey(reminder));
+			window.localStorage.setItem(this._shownStorageKey(), JSON.stringify([...keys]));
+		} catch (e) { console.warn("Prayer Times: could not save shown reminders", e); }
+	}
+
+	_shownStorageKey() {
+		return `prayer-times-shown:${this.app.vault.getName()}`;
 	}
 
 	_generateReminderKey(reminder) {
@@ -3235,9 +3286,15 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 		const now      = new Date();
 		const todayISO = localISODate(now); // FIX: local date, not UTC
 		const mode     = this.settings.reminderMode || "sequential";
+		// FIX: collect every reminder that is newly due on THIS tick (across ALL
+		// files) and show them together afterwards. Previously each one opened its
+		// own popup inside the loop, so postponed reminders from different files
+		// (which share the same new due time) popped up one file after another.
+		const dueNow = [];
 
 		this.reminders.forEach((list) => {
 			list.forEach(reminder => {
+				if (reminder.isToday) reminder.date = todayISO; // roll over after midnight
 				if (reminder.completed || reminder.date !== todayISO) return;
 				if (this._isReminderExpired(reminder, now)) return; // Feature 8: muted past end:
 
@@ -3280,12 +3337,47 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 				} else {
 					// Sequential — original behaviour
 					// FIX Bug1: use Set.has() so every reminder shown this session is remembered, not just the last one
-					if (!this.lastTriggered.vaultReminder.has(key)) {
-						this.triggerReminderNotification(reminder);
+					if (!this.lastTriggered.vaultReminder.has(key) &&
+					    !dueNow.some(r => this._generateReminderKey(r) === key)) {
+						dueNow.push(reminder);
 					}
 				}
 			});
 		});
+
+		if (dueNow.length === 1) {
+			this.triggerReminderNotification(dueNow[0]);
+		} else if (dueNow.length > 1) {
+			this._showReminderBatch(dueNow);
+		}
+	}
+
+	/**
+	 * Show several reminders at once in ONE dashboard popup (never one popup per
+	 * reminder / per file). Marks each as shown, merges into _dashboardPending
+	 * without duplicates, plays a single sound and sends a single system notification.
+	 */
+	_showReminderBatch(reminders) {
+		for (const r of reminders) {
+			const key = this._generateReminderKey(r);
+			this.lastTriggered.vaultReminder.add(key);
+			this._rememberShown(r);
+			if (!this._dashboardPending.some(p => this._generateReminderKey(p) === key)) {
+				this._dashboardPending.push(r);
+			}
+		}
+		this.openReminderDashboard();
+
+		const audioPath = reminders.find(r => r.customAudioPath)?.customAudioPath
+			|| this.settings.reminderAudioPath || null;
+		if (audioPath) this._playAudioFromVault(audioPath, { kind: "reminder", volume: 1 });
+
+		if (this.settings.showSystemNotification) {
+			this._maybeShowSystemNotification(
+				this.t("reminderNotificationTitle"),
+				`${reminders.length} ${this.t("remindersTitle")}`
+			);
+		}
 	}
 
 	/**
@@ -3311,7 +3403,14 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 
 	/** Open the Reminder Dashboard modal (callable from command palette or auto-trigger). */
 	openReminderDashboard() {
-		new ReminderDashboardModal(this.app, this).open();
+		// FIX: never stack a second dashboard. If one is already open, just
+		// re-render it so it shows the full, merged list of pending reminders.
+		if (this._dashboardModal && this._dashboardModal.isOpen) {
+			this._dashboardModal.refresh();
+			return;
+		}
+		this._dashboardModal = new ReminderDashboardModal(this.app, this);
+		this._dashboardModal.open();
 	}
 
 	/** Return upcoming/pending reminders for today sorted by due time. */
@@ -3495,10 +3594,10 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 		let text = reminder.text;
 		if (reminder.type === "fixed") {
 			// Match the whole (@date time <rest up to closing paren, capped>) token
-			text = text.replace(/\(@\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}(?:(?!\)).){0,200}\)/, "").trim();
+			text = text.replace(/\(@(?:\d{4}-\d{2}-\d{2}|[Tt]oday)\s+\d{1,2}:\d{2}(?:(?!\)).){0,200}\)/, "").trim();
 		} else {
 			// Match the whole (@date before/after-ref Nm <rest up to closing paren, capped>) token
-			text = text.replace(/\(@\d{4}-\d{2}-\d{2}\s+(?:before|after)-[a-zA-Z-]+\s+\d+m(?:(?!\)).){0,200}\)/, "").trim();
+			text = text.replace(/\(@(?:\d{4}-\d{2}-\d{2}|[Tt]oday)\s+(?:before|after)-[a-zA-Z-]+\s+\d+m(?:(?!\)).){0,200}\)/, "").trim();
 		}
 		return text.replace(/^-\s*\[.\]\s*/, "").trim();
 	}
@@ -3532,6 +3631,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 		// FIX Bug1: use Set so ALL shown reminders are tracked per session, not just the last one
 		if (this.lastTriggered.vaultReminder.has(key)) return;
 		this.lastTriggered.vaultReminder.add(key);
+		this._rememberShown(reminder);
 
 		new ReminderNotificationModal(this.app, reminder, this).open();
 
@@ -3653,7 +3753,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 			// (same {0,200}-bounded group the parser uses in regex1), so the
 			// tag is matched — and rewritten — regardless of what follows.
 			const tagRegex = new RegExp(
-				`\\(@${reminder.date}\\s+${reminder.time}((?:(?!\\)).){0,200})\\)`
+				`\\(@${reminder.isToday ? "[Tt]oday" : reminder.date}\\s+${reminder.time}((?:(?!\\)).){0,200})\\)`
 			);
 			updatedLine = line.replace(tagRegex, (_, trailing) => `(@${newDateStr} ${newTimeStr}${trailing})`);
 		} else {
@@ -3670,7 +3770,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 				const newOffset       = Math.abs(signedOffsetMin);
 
 				const tagRegex = new RegExp(
-					`\\(@${reminder.date}\\s+${reminder.direction}-${reminder.ref}\\s+${reminder.offset}m((?:(?!\\)).){0,200})\\)`
+					`\\(@${reminder.isToday ? "[Tt]oday" : reminder.date}\\s+${reminder.direction}-${reminder.ref}\\s+${reminder.offset}m((?:(?!\\)).){0,200})\\)`
 				);
 				updatedLine = line.replace(
 					tagRegex,
@@ -3906,7 +4006,8 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 					if (missed.length > 1 && (display === "dashboard" || display === "waitForDashboardTime")) {
 						for (const r of missed) {
 							const key = this._generateReminderKey(r);
-							this.lastTriggered.vaultReminder.add(key); // session-only dedup
+							this.lastTriggered.vaultReminder.add(key);
+							this._rememberShown(r);
 							if (!this._dashboardPending.some(p => this._generateReminderKey(p) === key)) {
 								this._dashboardPending.push(r);
 							}
@@ -4889,14 +4990,6 @@ class PrayerSettingTab extends PluginSettingTab {
 							}
 						});
 					});
-
-				// Button to open the dashboard right now (for testing / on-demand)
-				new Setting(containerEl)
-					.setName(this.plugin.t("dashboardOpenDashboard"))
-					.addButton(btn => btn
-						.setButtonText(this.plugin.t("dashboardOpenDashboard"))
-						.onClick(() => { this.plugin.openReminderDashboard(); })
-					);
 			}
 
 			// Feature 7 — missed / postponed reminder recovery
@@ -5277,6 +5370,7 @@ class PrayerSettingTab extends PluginSettingTab {
 
 		containerEl.createEl("hr");
 		new Setting(containerEl).setName(this.plugin.t("manualActions"))
+			.addButton(btn => btn.setButtonText(this.plugin.t("dashboardOpenDashboard")).onClick(() => { this.plugin.openReminderDashboard(); }))
 			.addButton(btn => btn.setButtonText(this.plugin.t("btnFetch")).onClick(async () => { await this.plugin.fetchPrayerTimes(true); }))
 			.addButton(btn => btn.setButtonText(this.plugin.t("btnPlay")).onClick(async () => { await this.plugin.playAthan("Manual"); }))
 			.addButton(btn => btn.setButtonText(this.plugin.t("btnStop")).onClick(() => { this.plugin.stopAthan(); }));
@@ -5396,6 +5490,8 @@ class ReminderDashboardModal extends Modal {
 
 		// ── Scrollable list ──────────────────────────────────────
 		const listContainer = contentEl.createDiv("dashboard-list");
+		this.listContainer = listContainer;
+		this.isOpen = true;
 		this._renderList(listContainer);
 
 		// ── Footer: close ─────────────────────────────────────────
@@ -5493,7 +5589,14 @@ class ReminderDashboardModal extends Modal {
 		});
 	}
 
+	/** Re-render in place (used when new reminders join an already-open dashboard). */
+	refresh() {
+		if (this.listContainer) this._renderList(this.listContainer);
+	}
+
 	onClose() {
+		this.isOpen = false;
+		if (this.plugin._dashboardModal === this) this.plugin._dashboardModal = null;
 		this._mdComponent?.unload();
 		this.contentEl.empty();
 		this.plugin.stopReminderAudio();

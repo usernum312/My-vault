@@ -81,7 +81,11 @@ monthPages.forEach(p => {
       return text.includes("قراءة") && (text.includes("القرآن") || text.includes("قرآن"));
     });
   }
-  readData[p.file.name] = hasReadTask ? 1 : 0;
+
+  let pagesCount = Number(p["Number of Pages (reading)"] ?? 0);
+  let hasEnoughPages = !isNaN(pagesCount) && pagesCount >= 5;
+
+  readData[p.file.name] = (hasReadTask || hasEnoughPages) ? 1 : 0;
 });
 
 let currentMonth = dv.date("today");

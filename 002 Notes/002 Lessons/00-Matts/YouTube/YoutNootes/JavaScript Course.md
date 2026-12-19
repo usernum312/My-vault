@@ -1,13 +1,15 @@
 ---
 youtnote: true
+Time: 11h
 icon: lucide-code-2
-banner: https://img.youtube.com/vi/gIGGhFlGgLI/maxresdefault.jpg
-link source: "[JavaScript courses/ Osama](https://www.youtube.com/watch?v=gIGGhFlGgLI)"
-banner_y: 86
-playback-position: 15400
 Status: Ongoing
+link source: "[JavaScript courses/ Osama](https://www.youtube.com/watch?v=gIGGhFlGgLI)"
+banner: https://img.youtube.com/vi/gIGGhFlGgLI/maxresdefault.jpg
+banner_y: 86
+playback-position: 16105
 playback-rate: 2
 Categories:
+  - "[[Js|Js]]"
   - "[[001 The Courses|Course]]"
 playback-layer: video-gIGGhFlGgLI
 ---

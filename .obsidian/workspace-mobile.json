@@ -14,14 +14,14 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "003 Daily/001 Active Diaries/2026-12-01.md",
-                "mode": "preview",
+                "file": "003 Daily/001 Active Diaries/2026-12-19.md",
+                "mode": "source",
                 "source": false,
                 "backlinks": false
               },
               "pinned": true,
               "icon": "lucide-calendar-minus-2",
-              "title": "2026-12-01"
+              "title": "2026-12-19"
             }
           }
         ]
@@ -107,7 +107,7 @@
         "state": {
           "type": "outline",
           "state": {
-            "file": "003 Daily/001 Active Diaries/2026-12-01.md",
+            "file": "",
             "followCursor": true,
             "showSearch": false,
             "searchQuery": ""
@@ -169,7 +169,7 @@
         "state": {
           "type": "file-properties",
           "state": {
-            "file": ""
+            "file": "002 Notes/003 Pocket Notes/APPs.md"
           },
           "icon": "lucide-info",
           "title": "File properties"
@@ -211,37 +211,38 @@
         }
       }
     ],
-    "currentTab": 1
+    "currentTab": 4,
+    "pinned": true
   },
   "left-ribbon": {
     "hiddenItems": {
-      "audio-recorder:Start/stop recording": false,
       "switcher:Open quick switcher": true,
       "canvas:Create new canvas": true,
       "templates:Insert template": true,
       "command-palette:Open command palette": true,
       "bases:Create new base": true,
-      "graph:Open graph view": false,
-      "obsidian-excalidraw-plugin:New drawing": false,
+      "obsidian-excalidraw-plugin:New drawing": true,
       "daily-notes:Open today's daily note": true,
       "zk-prefixer:Create new unique note": true,
-      "random-note:Open random note": false,
       "Ai-Assistant:AI Assistant": true,
       "Ai-Assistant:Open AI Chat Page": true,
+      "audio-recorder:Start/stop recording": false,
+      "graph:Open graph view": false,
       "youtnotes:Create new Youtnote": false,
+      "random-note:Open random note": false,
       "workspaces:Manage workspace layouts": false
     }
   },
   "active": "e8c4fb6048b15d06",
   "lastOpenFiles": [
-    "002 Notes/001 Notes/Pr.md",
-    "003 Daily/001 Active Diaries/2026-12-01.md",
+    "004 Meta/002 Archive/002 Olders/Old Topics/Sync the vault.md",
+    "003 Daily/001 Active Diaries/2026-12-19.md",
+    "003 Daily/All My Tasks.md",
+    "001 Basics/00-Anchor/Dashboard.md",
+    "004 Meta/001 Attach/001 Attach Embedded/Scripts/D-Komorebi.md",
+    "2026-12-19.md",
+    "002 Notes/001 Notes/Untitled.md",
     "002 Notes/003 Pocket Notes/APPs.md",
-    "002 Notes/002 Lessons/00-Matts/YouTube/Transcripts/كيف تحب الصلاة و تتلذذ فيها.md",
-    "002 Notes/002 Lessons/00-Matts/YouTube/Transcripts/مين مخترع الروبوتات الحقيقي الذي أخفوه الأوروبيين ؟ 😧 - Transcript.md",
-    "002 Notes/002 Lessons/00-Matts/YouTube/Transcripts/هل الحضارة العربية اعتمدت فعلاً على اليونانيين؟ - Transcript.md",
-    "002 Notes/002 Lessons/00-Matts/YouTube/Transcripts/كيف تتعلم بسرعة.md",
-    "002 Notes/002 Lessons/00-Matts/YouTube/Transcripts/تدوين اليوميات - زيادة في الإنتاجية!.md",
-    "002 Notes/002 Lessons/00-Matts/YouTube/Transcripts/كيف علّم العرب البشرية فن تحديد المواقع؟ - رؤية القرن التاســـع - Transcript.md"
+    "003 Daily/001 Active Diaries/2026-12-18.md"
   ]
 }
