@@ -2,6 +2,7 @@
 ui: preview-force
 icon: lucide-layout-dashboard
 ---
+![[Auto-run scripts]]
 ```dataviewjs
 const KOMO_STYLE_ID = 'komo-dashboard-style';
 const komoCss = `
@@ -936,6 +937,20 @@ textarea.komo-modal-search { font-family: var(--komo-font); resize: vertical; mi
   .komo-yt-refresh { padding: 8px 14px; font-size: 0.7rem; }
 }
 
+/* ── SWITCH (settings toggles) ── */
+.komo-form-row .komo-switch { display: flex; align-items: center; gap: 10px; cursor: pointer; text-transform: none; letter-spacing: 0.02em; font-size: 0.75rem; color: var(--komo-sub); position: relative; }
+.komo-switch input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+.komo-switch-track { position: relative; width: 34px; height: 18px; border-radius: 9px; background: var(--komo-faint); border: 1px solid var(--komo-border); transition: all 0.15s; flex-shrink: 0; }
+.komo-switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--komo-muted); transition: all 0.15s; }
+.komo-switch input:checked + .komo-switch-track { background: rgba(245, 194, 231, 0.16); border-color: var(--komo-sakura); }
+.komo-switch input:checked + .komo-switch-track::after { left: 18px; background: var(--komo-sakura); box-shadow: 0 0 8px rgba(245, 194, 231, 0.5); }
+.komo-switch input:focus-visible + .komo-switch-track { outline: 1px solid var(--komo-border-sakura); outline-offset: 2px; }
+.komo-switch:hover .komo-switch-text { color: var(--komo-text); }
+
+/* ── CARD: emoji as a small badge when a banner is shown ── */
+.komo-card-img-wrap-big { position: relative; }
+.komo-card-emoji-badge { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); min-width: 28px; height: 28px; padding: 0 6px; display: flex; align-items: center; justify-content: center; font-size: 1rem; line-height: 1; background: rgba(13, 14, 20, 0.55); border: 1px solid var(--komo-border); border-radius: 14px; backdrop-filter: blur(4px); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); pointer-events: none; }
+
 /* ── TOUCH DEVICES (no hover) ── */
 @media (hover: none) {
   .komo-card-actions { opacity: 1; }
@@ -1113,6 +1128,7 @@ if (!window.__komoHooksBound2) {
 // re-attached. The music keeps playing, timers keep running, and it costs ~nothing.
 // It is rebuilt automatically when the code of this note changes.
 window.__komoDom = window.__komoDom || {};
+window.__komoSeq = window.__komoSeq || {};      // run counter per block: only the newest run may draw
 
 function komoSig(content) {
     const s = content.lastIndexOf(KOMO_START);
@@ -1123,7 +1139,9 @@ function komoSig(content) {
 }
 
 async function komoReuse(key) {
-    const hit = window.__komoDom[komoPath + '::' + key];
+    const k = komoPath + '::' + key;
+    const seq = window.__komoSeq[k] = (window.__komoSeq[k] || 0) + 1;
+    const hit = window.__komoDom[k];
     if (hit) {                                   // show the finished dashboard immediately (no empty flash)
         hit.el.style.animation = 'none';
         dv.container.replaceChildren(hit.el);
@@ -1134,8 +1152,11 @@ async function komoReuse(key) {
         if (file) sig = komoSig(await app.vault.cachedRead(file));
     } catch (e) { console.error('Komorebi: could not read note', e); }
     mem.sig = sig;
+    // Dataview can start a second run while this one is still waiting. Only the newest run
+    // may draw, otherwise both would build and the block would appear twice.
+    if (seq !== window.__komoSeq[k]) return { stale: true };
     if (hit && hit.sig === sig) return hit;
-    if (hit) dv.container.replaceChildren();     // the code changed → rebuild from scratch
+    dv.container.replaceChildren();              // never build on top of an old copy
     return null;
 }
 
@@ -1407,6 +1428,7 @@ if (!window.__komoHooksBound2) {
 // re-attached. The music keeps playing, timers keep running, and it costs ~nothing.
 // It is rebuilt automatically when the code of this note changes.
 window.__komoDom = window.__komoDom || {};
+window.__komoSeq = window.__komoSeq || {};      // run counter per block: only the newest run may draw
 
 function komoSig(content) {
     const s = content.lastIndexOf(KOMO_START);
@@ -1417,7 +1439,9 @@ function komoSig(content) {
 }
 
 async function komoReuse(key) {
-    const hit = window.__komoDom[komoPath + '::' + key];
+    const k = komoPath + '::' + key;
+    const seq = window.__komoSeq[k] = (window.__komoSeq[k] || 0) + 1;
+    const hit = window.__komoDom[k];
     if (hit) {                                   // show the finished dashboard immediately (no empty flash)
         hit.el.style.animation = 'none';
         dv.container.replaceChildren(hit.el);
@@ -1428,8 +1452,11 @@ async function komoReuse(key) {
         if (file) sig = komoSig(await app.vault.cachedRead(file));
     } catch (e) { console.error('Komorebi: could not read note', e); }
     mem.sig = sig;
+    // Dataview can start a second run while this one is still waiting. Only the newest run
+    // may draw, otherwise both would build and the block would appear twice.
+    if (seq !== window.__komoSeq[k]) return { stale: true };
     if (hit && hit.sig === sig) return hit;
-    if (hit) dv.container.replaceChildren();     // the code changed → rebuild from scratch
+    dv.container.replaceChildren();              // never build on top of an old copy
     return null;
 }
 
@@ -1539,6 +1566,7 @@ function noteIndex() {
     return app.vault.getMarkdownFiles().map(f => ({
         name: f.basename,
         path: f.path,
+        value: f.path,
         folder: f.parent && f.parent.path && f.parent.path !== '/' ? f.parent.path : '',
         mtime: f.stat ? f.stat.mtime : 0
     }));
@@ -1579,17 +1607,33 @@ function fillHighlighted(el, text, terms) {
     });
 }
 
-// Returns { value } — the chosen note's path ('' = no link) — so it can replace a <select>
+// Typed a link or "workspaces: …"? Offer that instead of notes (null = normal note search)
+function suggestLinks(query) {
+    const q = query.trim();
+    if (/^https?:\/\//i.test(q)) return [{ kind: 'url', name: q, folder: 'open this web page', value: q }];
+    const m = q.match(/^workspaces?\s*:\s*(.*)$/i);
+    if (!m) return null;
+    const rest = m[1].trim(), low = rest.toLowerCase();
+    const names = workspaceNames();
+    const out = names.filter(n => !low || n.toLowerCase().includes(low))
+        .map(n => ({ kind: 'ws', name: 'workspaces: ' + n, folder: 'activate workspace', value: 'workspaces: ' + n }));
+    if (rest && !names.some(n => n.toLowerCase() === low)) {
+        out.push({ kind: 'ws', name: 'workspaces: ' + rest, folder: names.length ? 'activate workspace (no match yet)' : 'activate workspace', value: 'workspaces: ' + rest });
+    }
+    return out;
+}
+
+// Returns { value } — a note path, a web address or "workspaces: name" ('' = no link) — so it can replace a <select>
 function makeNotePicker(parent, initialPath) {
     let selected = initialPath || '';
     let typed = false, items = [], active = 0, list = null, all = [], guard = null;
-    const nameOf = p => (p ? p.split('/').pop().replace(/\.md$/i, '') : '');
+    const nameOf = p => !p ? '' : (/^https?:\/\//i.test(p) || /^workspaces?\s*:/i.test(p)) ? p : p.split('/').pop().replace(/\.md$/i, '');
 
     const wrap = parent.createDiv({ cls: 'komo-picker' });
     wrap.createDiv({ cls: 'komo-picker-icon', text: '⌕' });
     const input = wrap.createEl('input', {
         cls: 'komo-modal-search komo-picker-input',
-        attr: { type: 'text', placeholder: 'type to search notes…', autocomplete: 'off', spellcheck: 'false' }
+        attr: { type: 'text', placeholder: 'search a note · paste a link · workspaces: name', autocomplete: 'off', spellcheck: 'false' }
     });
     const clearBtn = wrap.createDiv({ cls: 'komo-picker-clear', text: '✕' });
 
@@ -1626,19 +1670,20 @@ function makeNotePicker(parent, initialPath) {
     function render() {
         if (!list) return;
         const q = typed ? input.value : '';
-        items = rankNotes(all, q);
+        items = suggestLinks(q) || rankNotes(all, q);
         if (active >= items.length) active = Math.max(0, items.length - 1);
         list.innerHTML = '';
         list.createDiv({
             cls: 'komo-picker-head',
-            text: q.trim() ? `${items.length} match${items.length === 1 ? '' : 'es'}` : 'recent notes — type to search'
+            text: q.trim() ? `${items.length} match${items.length === 1 ? '' : 'es'}` : 'recent notes — or paste a link, or workspaces: name'
         });
         if (!items.length) { list.createDiv({ cls: 'komo-picker-empty', text: 'no notes found' }); return; }
         const terms = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
         items.forEach((n, i) => {
-            const row = list.createDiv({ cls: 'komo-picker-item' + (i === active ? ' active' : '') + (n.path === selected ? ' selected' : '') });
-            fillHighlighted(row.createDiv({ cls: 'komo-picker-name' }), n.name, terms);
-            if (n.folder) fillHighlighted(row.createDiv({ cls: 'komo-picker-path' }), n.folder, terms);
+            const row = list.createDiv({ cls: 'komo-picker-item' + (i === active ? ' active' : '') + (n.value === selected ? ' selected' : '') });
+            const tm = n.kind ? [] : terms;
+            fillHighlighted(row.createDiv({ cls: 'komo-picker-name' }), n.name, tm);
+            if (n.folder) fillHighlighted(row.createDiv({ cls: 'komo-picker-path' }), n.folder, tm);
             row.addEventListener('mouseenter', () => setActive(i, false));
             row.addEventListener('click', () => choose(n));
         });
@@ -1669,7 +1714,7 @@ function makeNotePicker(parent, initialPath) {
     }
 
     function choose(n) {
-        selected = n.path;
+        selected = n.value;
         typed = false;
         refreshField();
         closeList();
@@ -1681,7 +1726,10 @@ function makeNotePicker(parent, initialPath) {
     input.addEventListener('blur', () => {
         closeList();
         typed = false;
-        if (!input.value.trim()) selected = '';          // emptied the field → no link
+        const v = input.value.trim();
+        if (!v) selected = '';                                              // emptied the field → no link
+        else if (/^https?:\/\/\S+$/i.test(v)) selected = v;                  // a web address
+        else { const w = v.match(/^workspaces?\s*:\s*(.+)$/i); if (w) selected = 'workspaces: ' + w[1].trim(); }
         refreshField();                                  // unfinished text goes back to the chosen note
     });
     input.addEventListener('keydown', e => {
@@ -1772,6 +1820,11 @@ async function resolveCardBanner(card) {
     return src;
 }
 
+// With a banner the emoji is no longer the picture: it becomes a small badge at the bottom centre
+function addEmojiBadge(imgWrap, card) {
+    if (card.emoji) imgWrap.createDiv({ cls: 'komo-card-emoji-badge', text: card.emoji });
+}
+
 function setCardBanner(imgWrap, src, card) {
     imgWrap.textContent = '';
     const img = document.createElement('img');
@@ -1779,6 +1832,7 @@ function setCardBanner(imgWrap, src, card) {
     img.src = src;
     img.onerror = () => { imgWrap.innerHTML = ''; imgWrap.textContent = card.emoji || '◻'; };
     imgWrap.appendChild(img);
+    addEmojiBadge(imgWrap, card);
 }
 
 // Re-checks the cards when the dashboard is shown again (a note may have got a banner meanwhile)
@@ -1794,6 +1848,34 @@ function refreshBanners() {
             else if (!src && cur) wrap.textContent = card.emoji || '◻';
         });
     });
+}
+
+// ── CARD LINKS: a note, a web page, or a core-plugin workspace ───────────
+//   note path            → opens the note
+//   https://…            → opens the page in the browser
+//   workspaces: Name     → activates that workspace (core Workspaces plugin)
+function workspacesPlugin() {
+    const p = app.internalPlugins && app.internalPlugins.plugins && app.internalPlugins.plugins.workspaces;
+    return p && p.enabled && p.instance ? p.instance : null;
+}
+function workspaceNames() {
+    const ws = workspacesPlugin();
+    return ws && ws.workspaces ? Object.keys(ws.workspaces) : [];
+}
+function openCardLink(link) {
+    if (/^https?:\/\//i.test(link)) { window.open(link, '_blank'); return; }
+    const m = link.match(/^workspaces?\s*:\s*(.+)$/i);
+    if (m) {
+        const ws = workspacesPlugin();
+        if (!ws) { new Notice('Workspaces plugin is not enabled'); return; }
+        const want = m[1].trim();
+        const names = Object.keys(ws.workspaces || {});
+        const name = names.find(n => n === want) || names.find(n => n.toLowerCase() === want.toLowerCase());
+        if (!name) { new Notice(`Workspace "${want}" not found`); return; }
+        ws.loadWorkspace(name);
+        return;
+    }
+    app.workspace.openLinkText(link, '', false);
 }
 
 // Build a single card DOM element
@@ -1816,6 +1898,7 @@ function buildCardEl(card, idx) {
         }
         img.onerror = () => { imgWrap.innerHTML = ''; imgWrap.textContent = card.emoji || '◻'; };
         imgWrap.appendChild(img);
+        addEmojiBadge(imgWrap, card);
     } else {
         imgWrap.textContent = card.emoji || '◻';
     }
@@ -1858,7 +1941,7 @@ function buildCardEl(card, idx) {
     delBtn2.addEventListener('click', (e) => { e.stopPropagation(); deleteCard(idx); });
 
     if (card.link) {
-        cardEl.addEventListener('click', () => app.workspace.openLinkText(card.link, '', false));
+        cardEl.addEventListener('click', () => openCardLink(card.link));
         cardEl.style.cursor = 'pointer';
     }
     return cardEl;
@@ -2592,6 +2675,7 @@ if (!window.__komoHooksBound2) {
 // re-attached. The music keeps playing, timers keep running, and it costs ~nothing.
 // It is rebuilt automatically when the code of this note changes.
 window.__komoDom = window.__komoDom || {};
+window.__komoSeq = window.__komoSeq || {};      // run counter per block: only the newest run may draw
 
 function komoSig(content) {
     const s = content.lastIndexOf(KOMO_START);
@@ -2602,7 +2686,9 @@ function komoSig(content) {
 }
 
 async function komoReuse(key) {
-    const hit = window.__komoDom[komoPath + '::' + key];
+    const k = komoPath + '::' + key;
+    const seq = window.__komoSeq[k] = (window.__komoSeq[k] || 0) + 1;
+    const hit = window.__komoDom[k];
     if (hit) {                                   // show the finished dashboard immediately (no empty flash)
         hit.el.style.animation = 'none';
         dv.container.replaceChildren(hit.el);
@@ -2613,8 +2699,11 @@ async function komoReuse(key) {
         if (file) sig = komoSig(await app.vault.cachedRead(file));
     } catch (e) { console.error('Komorebi: could not read note', e); }
     mem.sig = sig;
+    // Dataview can start a second run while this one is still waiting. Only the newest run
+    // may draw, otherwise both would build and the block would appear twice.
+    if (seq !== window.__komoSeq[k]) return { stale: true };
     if (hit && hit.sig === sig) return hit;
-    if (hit) dv.container.replaceChildren();     // the code changed → rebuild from scratch
+    dv.container.replaceChildren();              // never build on top of an old copy
     return null;
 }
 
@@ -2700,7 +2789,7 @@ function buildHabitColumn(container, habitSubset, globalIdxOffset) {
     // Header — column widths come from CSS, so rows reflow with the available width
     const hdr = container.createDiv({ cls: 'komo-week-hdr' });
     hdr.createDiv({ cls: 'komo-week-hdr-name' });
-    [['Mon','M'],['Tue','T'],['Wed','W'],['Thu','T'],['Fri','F'],['Sat','S'],['Sun','S']].forEach(([full, short]) => {
+    [['Sun','S'],['Mon','M'],['Tue','T'],['Wed','W'],['Thu','T'],['Fri','F'],['Sat','S']].forEach(([full, short]) => {
         const dh = hdr.createDiv({ cls: 'komo-week-hdr-day' });
         dh.createEl('span', { cls: 'komo-d-full',  text: full });
         dh.createEl('span', { cls: 'komo-d-short', text: short });
@@ -2919,6 +3008,16 @@ function parseYouTubeLinks(text) {
     return items;
 }
 
+// Mix mode: picks a random position, avoiding the tracks played most recently
+function komoPickRandom(n, recent) {
+    if (n < 2) return 0;
+    const k = Math.min(n - 1, Math.max(1, Math.floor(n / 2)));
+    const avoid = new Set(recent.slice(-k));
+    const pool = [];
+    for (let i = 0; i < n; i++) if (!avoid.has(i)) pool.push(i);
+    return pool.length ? pool[Math.floor(Math.random() * pool.length)] : Math.floor(Math.random() * n);
+}
+
 // Stops everything this dashboard may be playing (also used when a newer build replaces this one)
 function stopMedia() {
     ytToken++;
@@ -2932,6 +3031,31 @@ function stopMedia() {
 // Playlists are read once and kept in the KOMOREBI_DATA block of this note, one entry per playlist:
 //   "komo-youtube-item-<position in the links list>-<playlist id>": ["video 1", "video 2", ...]
 const YT_CACHE_PREFIX = 'komo-youtube-item-';
+
+function ytCacheGet(n, id) {
+    let ids = store.getJSON(YT_CACHE_PREFIX + n);
+    if (Array.isArray(ids) && ids.length) return ids;
+    const legacy = `${YT_CACHE_PREFIX}${n}-${id}`;                 // older versions put the playlist id in the key
+    const old = store.getJSON(legacy);
+    if (Array.isArray(old) && old.length) {
+        store.setJSON(YT_CACHE_PREFIX + n, old);
+        store.removeItem(legacy);
+        return old;
+    }
+    return null;
+}
+function ytPrune(used) {
+    store.keys().filter(k => k.startsWith(YT_CACHE_PREFIX) && !used.has(k)).forEach(k => store.removeItem(k));
+}
+// After the links were edited: keep the saved tracks of playlists that are still at the same position
+function ytKeepCacheFor(oldText, newText) {
+    const a = parseYouTubeLinks(oldText), b = parseYouTubeLinks(newText);
+    store.keys().filter(k => k.startsWith(YT_CACHE_PREFIX)).forEach(k => {
+        const n = parseInt(k.slice(YT_CACHE_PREFIX.length), 10);
+        const x = a[n - 1], y = b[n - 1];
+        if (!x || !y || x.type !== 'playlist' || y.type !== 'playlist' || x.id !== y.id) store.removeItem(k);
+    });
+}
 
 function renderYouTube() {
     const items = parseYouTubeLinks(store.getItem('komo-youtube-links') || '');
@@ -2956,7 +3080,7 @@ function renderYouTube() {
     const banner  = musicPlayer.createDiv({ cls: 'komo-yt-banner' });
     const bg      = banner.createDiv({ cls: 'komo-yt-bg' });
     const caption = banner.createDiv({ cls: 'komo-yt-caption' });
-    const titleEl = caption.createDiv({ cls: 'komo-yt-title', text: 'loading player…' });
+    const titleEl = caption.createDiv({ cls: 'komo-yt-title', text: '' });
     const timeEl  = caption.createDiv({ cls: 'komo-yt-time' });
 
     // The real player lives in <body>: re-attaching the dashboard never reloads it
@@ -2964,6 +3088,8 @@ function renderYouTube() {
     const host = ytEngine.createDiv();
 
     let queue = [], cur = 0, ready = false, errors = 0, wantPlay = true, thumbId = '';
+    const mixOn = () => store.getItem('komo-music-mix') === '1';   // mix mode (settings), read live
+    const history = [];                                            // positions played so far (last = current)
     let expanding = false, expandFailed = false, cuedFlag = false;
 
     const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -2993,22 +3119,37 @@ function renderYouTube() {
         try { vd = ytPlayer.getVideoData() || {}; } catch (e) {}
         if (vd.video_id) showThumb(vd.video_id);
         if (vd.title) { titleEl.textContent = vd.title; titleEl.title = vd.title; }
-        count.textContent = queue.length ? `${cur + 1} / ${queue.length}` : '…';
+        count.textContent = queue.length ? `${mixOn() ? '⤮ ' : ''}${cur + 1} / ${queue.length}` : '…';
     }
 
-    // Plays track i of the flat queue; wraps around at both ends
-    function startAt(i, autoplay) {
+    // Mix mode keeps the list exactly as it is and only makes the *transitions* random:
+    // the next track is a random one (not one of the last few played)
+    function nextPos() {
+        if (mixOn() && queue.length > 1) return komoPickRandom(queue.length, history);
+        return cur + 1;
+    }
+
+    // Plays position i of the list; wraps around at both ends
+    function startAt(i, autoplay, back) {
         if (!queue.length) return;
         cur = ((i % queue.length) + queue.length) % queue.length;
-        showThumb(queue[cur]);
-        if (autoplay) ytPlayer.loadVideoById(queue[cur]); else ytPlayer.cueVideoById(queue[cur]);
+        if (!back) { history.push(cur); if (history.length > 300) history.shift(); }
+        const id = queue[cur];
+        showThumb(id);
+        if (autoplay) ytPlayer.loadVideoById(id); else ytPlayer.cueVideoById(id);
         syncUI();
+    }
+
+    // ⏮ goes back to the track that was really played before (in mix mode), else to the previous one in the list
+    function goPrev() {
+        if (mixOn() && history.length > 1) { history.pop(); startAt(history[history.length - 1], true, true); }
+        else startAt(cur - 1, true);
     }
 
     function step(dir) {
         if (!ready || !queue.length) return;
         wantPlay = true;
-        startAt(cur + dir, true);
+        if (dir > 0) startAt(nextPos(), true); else goPrev();
     }
 
     // Reads every video id of a playlist (YouTube itself reports them once the playlist is cued)
@@ -3031,6 +3172,21 @@ function renderYouTube() {
         });
     }
 
+    // Every playlist is read from YouTube only once; later it comes from the KOMOREBI_DATA block
+    function cachedQueue() {
+        const q = [], used = new Set();
+        for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            if (it.type === 'video') { q.push(it.id); continue; }
+            const ids = ytCacheGet(i + 1, it.id);
+            if (!ids) return null;                                  // something isn't saved yet
+            used.add(YT_CACHE_PREFIX + (i + 1));
+            q.push(...ids);
+        }
+        ytPrune(used);
+        return q;
+    }
+
     async function buildQueue() {
         const q = [], used = new Set();
         let failed = 0;
@@ -3039,21 +3195,30 @@ function renderYouTube() {
             if (myToken !== ytToken) return null;
             if (it.type === 'video') { q.push(it.id); continue; }
 
-            const key = `${YT_CACHE_PREFIX}${i + 1}-${it.id}`;
-            used.add(key);
-            let ids = store.getJSON(key);
-            if (!Array.isArray(ids) || !ids.length) {              // not cached yet → read it from YouTube once
+            let ids = ytCacheGet(i + 1, it.id);
+            if (!ids) {                                             // first time: read it from YouTube
                 titleEl.textContent = 'reading playlist…';
                 ids = await expandPlaylist(it.id);
-                if (ids.length) store.setJSON(key, ids);
+                if (ids.length) store.setJSON(YT_CACHE_PREFIX + (i + 1), ids);
             }
-            if (ids.length) q.push(...ids); else failed++;
+            if (ids.length) { used.add(YT_CACHE_PREFIX + (i + 1)); q.push(...ids); } else failed++;
             count.textContent = `${q.length} tracks…`;
         }
-        // forget cached playlists that are no longer in the links list
-        store.keys().filter(k => k.startsWith(YT_CACHE_PREFIX) && !used.has(k)).forEach(k => store.removeItem(k));
+        ytPrune(used);
         if (failed) console.warn(`Komorebi: ${failed} playlist(s) could not be read`);
         return q;
+    }
+
+    // Title without waiting for the player (YouTube's public oEmbed, through Obsidian's own request function)
+    const titles = (window.__komoYTTitles = window.__komoYTTitles || {});
+    async function quickTitle(id) {
+        if (id in titles) return titles[id];
+        try {
+            if (typeof requestUrl !== 'function') return '';
+            const r = await requestUrl({ url: `https://www.youtube.com/oembed?url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}&format=json` });
+            titles[id] = (r.json && r.json.title) || '';
+        } catch (e) { titles[id] = ''; }
+        return titles[id];
     }
 
     prevBtn.addEventListener('click', () => step(-1));
@@ -3074,7 +3239,19 @@ function renderYouTube() {
         }
     });
 
-    if (items[0].type === 'video') showThumb(items[0].id);   // banner is there before the player is
+    // Everything needed for the first picture is known before the player exists:
+    // the saved list gives the queue, so the banner and the title are there immediately
+    const pre = cachedQueue();
+    if (pre && pre.length) {
+        queue = pre;
+        cur = mixOn() ? komoPickRandom(queue.length, []) : 0;       // mix mode: random starting point too
+        showThumb(queue[cur]);
+        count.textContent = `${mixOn() ? '⤮ ' : ''}${cur + 1} / ${queue.length}`;
+        const first = queue[cur];
+        quickTitle(first).then(tt => { if (tt && thumbId === first && !titleEl.title) { titleEl.textContent = tt; titleEl.title = tt; } });
+    } else if (items[0].type === 'video') {
+        showThumb(items[0].id);
+    }
 
     // Progress, time and the play/pause icon are read straight from the player twice a second,
     // so the button can never get out of step with what is actually playing
@@ -3099,11 +3276,14 @@ function renderYouTube() {
             events: {
                 onReady: async () => {
                     ready = true;
-                    const q = await buildQueue();
-                    if (!q || myToken !== ytToken) return;
-                    if (!q.length) { titleEl.textContent = '⚠ no playable tracks found in these links'; return; }
-                    queue = q;
-                    startAt(0, true);                                    // starts by itself
+                    if (!queue.length) {                                     // playlists not saved yet (first time only)
+                        const q = await buildQueue();
+                        if (!q || myToken !== ytToken) return;
+                        if (!q.length) { titleEl.textContent = '⚠ no playable tracks found in these links'; return; }
+                        queue = q;
+                        cur = mixOn() ? komoPickRandom(queue.length, []) : 0;
+                    }
+                    startAt(cur, true);                                      // starts by itself
 
                     // If the browser blocks autoplay, the first tap/key anywhere starts the music
                     const onGesture = (e) => {
@@ -3127,7 +3307,7 @@ function renderYouTube() {
                     if (myToken !== ytToken) return;
                     if (e.data === CUED && expanding) cuedFlag = true;
                     if (e.data === PLAYING) errors = 0;
-                    if (e.data === YT.PlayerState.ENDED && queue.length) startAt(cur + 1, true);   // next track, loops at the end
+                    if (e.data === YT.PlayerState.ENDED && queue.length) startAt(nextPos(), true);   // next track (random in mix mode)
                     syncUI();
                 },
                 onError: (e) => {
@@ -3136,7 +3316,7 @@ function renderYouTube() {
                     if (e.data === 153) { titleEl.textContent = '⚠ YouTube refused to embed the player here (error 153)'; return; }
                     if (++errors > 30) { titleEl.textContent = '⚠ none of these videos can be played'; return; }
                     titleEl.textContent = '⚠ skipping an unavailable video…';
-                    setTimeout(() => { if (myToken === ytToken) startAt(cur + 1, true); }, 800);
+                    setTimeout(() => { if (myToken === ytToken) startAt(nextPos(), true); }, 800);
                 }
             }
         });
@@ -3233,7 +3413,14 @@ function renderMusicPlayer() {
                     if (audioFiles.length > 0) {
                         let currentIndex = 0;
                         let isPlaying = false;
-                        
+
+                        // mix mode: jumps to a random track, the list itself keeps its order
+                        const mixOn = () => store.getItem('komo-music-mix') === '1';
+                        const played = [];                                   // positions played so far
+                        const nextIdx = () => (mixOn() && audioFiles.length > 1)
+                            ? komoPickRandom(audioFiles.length, played)
+                            : (currentIndex + 1) % audioFiles.length;
+
                         const audio = localPlayer.createEl('audio');
                         activeAudio = audio;
                         audio.style.display = 'none';
@@ -3274,10 +3461,11 @@ function renderMusicPlayer() {
                             }
                         });
                         
-                        audio.addEventListener('ended', () => playTrack((currentIndex + 1) % audioFiles.length));
+                        audio.addEventListener('ended', () => playTrack(nextIdx()));
                         
-                        const playTrack = (index) => {
+                        const playTrack = (index, fromBack) => {
                             currentIndex = index;
+                            if (!fromBack) played.push(index);
                             const file = audioFiles[index];
                             audio.src = app.vault.adapter.getResourcePath(file.path);
                             trackName.textContent = file.name.replace(/\.[^/.]+$/, '');
@@ -3290,14 +3478,17 @@ function renderMusicPlayer() {
                                 .catch(() => { playBtn.textContent = '▶'; isPlaying = false; });
                         };
                         
-                        prevBtn.addEventListener('click', () => playTrack((currentIndex - 1 + audioFiles.length) % audioFiles.length));
-                        nextBtn.addEventListener('click', () => playTrack((currentIndex + 1) % audioFiles.length));
+                        prevBtn.addEventListener('click', () => {
+                            if (mixOn() && played.length > 1) { played.pop(); playTrack(played[played.length - 1], true); }
+                            else playTrack((currentIndex - 1 + audioFiles.length) % audioFiles.length);
+                        });
+                        nextBtn.addEventListener('click', () => playTrack(nextIdx()));
                         playBtn.addEventListener('click', () => {
                             if (isPlaying) { audio.pause(); playBtn.textContent = '▶'; isPlaying = false; }
                             else { audio.play().then(() => { playBtn.textContent = '| |'; isPlaying = true; }).catch(() => {}); }
                         });
                         
-                        playTrack(0);
+                        playTrack(mixOn() ? Math.floor(Math.random() * audioFiles.length) : 0);   // random starting point in mix mode
                     } else {
                         const err = localPlayer.createDiv({ cls: 'komo-local-empty' });
                         err.createDiv({ cls: 'komo-local-empty-icon', text: '⚠' });
@@ -3325,6 +3516,7 @@ function showMusicSettings() {
     const modal = overlay.createDiv({ cls: 'komo-modal' });
 
     modal.createDiv({ cls: 'komo-modal-title', text: 'music settings' });
+    const initialMusicSig = JSON.stringify([musicMode, musicSource, store.getItem('komo-youtube-links') || '']);
 
     const form = modal.createDiv({ cls: 'komo-card-form' });
 
@@ -3391,6 +3583,16 @@ function showMusicSettings() {
         if (musicMode === 'youtube') renderMusicPlayer();
     });
     ytSection.style.display = 'none';
+
+    // Mix mode (YouTube + local music): random order instead of the list order
+    const mixRow = form.createDiv({ cls: 'komo-form-row' });
+    const mixLabel = mixRow.createEl('label', { cls: 'komo-switch' });
+    const mixInput = mixLabel.createEl('input', { attr: { type: 'checkbox' } });
+    mixInput.checked = store.getItem('komo-music-mix') === '1';
+    mixLabel.createDiv({ cls: 'komo-switch-track' });
+    mixLabel.createEl('span', { cls: 'komo-switch-text', text: 'MIX order' });
+    mixRow.createDiv({ cls: 'komo-yt-hint', text: 'Keeps your list as it is, but jumps to a random track each time — the starting track is random too.' });
+    mixRow.style.display = 'none';
     
     // Saved playlists data
     let savedPlaylists = JSON.parse(store.getItem('komo-spotify-playlists') || '[]');
@@ -3402,6 +3604,7 @@ function showMusicSettings() {
         sourceLabel.style.display    = isYT ? 'none' : '';
         sourceInputRow.style.display = isYT ? 'none' : 'flex';
         ytSection.style.display      = isYT ? 'flex' : 'none';
+        mixRow.style.display         = (isYT || currentMode === 'local') ? 'flex' : 'none';
 
         sourceInput.value = '';
 
@@ -3580,11 +3783,18 @@ function showMusicSettings() {
     cancelBtn.addEventListener('click', () => overlay.remove());
     saveBtn.addEventListener('click', () => {
         musicMode = modeSelect.value;
-        if (musicMode === 'youtube') store.setItem('komo-youtube-links', ytArea.value.trim());
-        else musicSource = sourceInput.value.trim();
+        if (musicMode === 'youtube') {
+            const before = store.getItem('komo-youtube-links') || '';
+            const after  = ytArea.value.trim();
+            if (before !== after) ytKeepCacheFor(before, after);           // saved playlists stay valid where nothing changed
+            store.setItem('komo-youtube-links', after);
+        } else musicSource = sourceInput.value.trim();
         store.setItem('komo-music-mode', musicMode);
         store.setItem('komo-music-source', musicSource);
-        renderMusicPlayer();
+        if (mixInput.checked) store.setItem('komo-music-mix', '1'); else store.removeItem('komo-music-mix');
+        // changing only the mix switch must not restart the music
+        const newSig = JSON.stringify([musicMode, musicSource, store.getItem('komo-youtube-links') || '']);
+        if (newSig !== initialMusicSig) renderMusicPlayer();
         overlay.remove();
     });
 
@@ -3617,10 +3827,13 @@ komoCache('bottom', wrap);
     "komo-music-source": "",
     "komo-mantra": "notes, thoughts & things that matter",
     "komo-focus": "do the work. trust the process.",
-    "komo-youtube-links": "https://youtube.com/playlist?list=PLnfe4X9-fXnheN2S6RLtgy3fgjyFuf0G4",
+    "komo-youtube-links": "https://youtube.com/playlist?list=PLnfe4X9-fXnheN2S6RLtgy3fgjyFuf0G4\nhttps://youtu.be/mYojCyS_9UE\nhttps://youtu.be/k7kiftEqqYk\nhttps://youtu.be/1GeF9LxhOpw\nhttps://youtu.be/Hd9pJttm8B0\nhttps://youtu.be/KFViGVvGgrI\nhttps://youtu.be/k2DwCTUgAt4\nhttps://youtu.be/N7aNjTC6gsg\nhttps://youtu.be/301qKonDc4A\nhttps://youtu.be/k2DwCTUgAt4\nhttps://youtu.be/_8LjWDDeSIk\nhttps://youtu.be/er4etgqkZjI",
     "komo-title": "KOMOREBI",
     "komo-habits": "[\"ذكر الله\"]",
-    "komo-youtube-item-1-PLnfe4X9-fXnheN2S6RLtgy3fgjyFuf0G4": ["Js-__CTJ2Qk","2tVl7y_rRBI","aHv6DteTkoI","YSNyYQj8dzU","er4etgqkZjI","4y3o3aN8ilI","ekO7kU8SrVc","3Xvu9jCxj4Y","Whx9h8weG2Y","-ZDG3d4Xs5M","53YFg6rUmoQ","pRJqEeyD1Mg","tVV26npji58","D8K0-lYtL7o","wTK9UmNa1Cg","qdbp-5p7e9Y","gm04ZJqv2XY","AsssXguxY_Y","zygDT-YFrq4","WysZLu5TerA","Cb0lB7FA_Ig","PLish7wDyKU","Ynra5YW9q9w","KFViGVvGgrI","_mXlO2mbNcc","VqbGedIcf1c","WAvyZPEFPGs","f8twDWK8Y8g","dlhIQMWQMwM","gWpPGWVWcQQ","5SYtcKXt2eo","RrH-5PBmo2A","NDhlps_uMwo","mYojCyS_9UE","JiqPYP_betE","BDjSphscwYs"]
+    "komo-music-mix": "1",
+    "komo-cards": "[{\"id\":1797981560182,\"title\":\"Sports\",\"subtitle\":\"Playing a light exercises\",\"emoji\":\"💪\",\"image\":\"https://bloximages.newyork1.vip.townnews.com/advantagenews.com/content/tncms/assets/v3/editorial/2/43/243f47cf-67d0-468d-acee-479fa5d925bc/6980da4adc338.image.jpg\",\"link\":\"workspaces: Workout\",\"color\":\"#a6e3a1\"},{\"id\":1797981860755,\"title\":\"Quran\",\"subtitle\":\"Reading the Quran\",\"emoji\":\"📔\",\"image\":\"\",\"link\":\"001 Basics/Quran.md\",\"color\":\"#f9e2af\"},{\"id\":1797982066874,\"title\":\"Books\",\"subtitle\":\"Reading and browsing the library\",\"emoji\":\"📚\",\"image\":\"\",\"link\":\"002 Notes/002 Lessons/00-Bases/003 Books.md\",\"color\":\"#89dceb\"},{\"id\":1797982217109,\"title\":\"Learning\",\"subtitle\":\"Focus on learning in a session\",\"emoji\":\"📖\",\"image\":\"https://images.unsplash.com/photo-1486312338219-ce68d2c6f44d?q=80&w=1472&auto=format&fit=crop&ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D\",\"link\":\"workspaces: Learn\",\"color\":\"#fab387\"},{\"id\":1797982420595,\"title\":\"Meditation\",\"subtitle\":\"Take your time to resting\",\"emoji\":\"⏳\",\"image\":\"https://chorus.fm/wp-content/uploads/2020/10/time.jpg\",\"link\":\"004 Meta/001 Attach/001 Attach Embedded/Scripts/Timelines.md\",\"color\":\"#f5c2e7\"},{\"id\":1797982923528,\"title\":\"Improving\",\"subtitle\":\"Improve from yourself\",\"emoji\":\"🧗\",\"image\":\"https://images.unsplash.com/photo-1600599067176-1f47e3b6fe47?w=700&auto=format&fit=crop&q=60&ixlib=rb-4.1.0&ixid=NHwxMjA3fDA%3D\",\"link\":\"004 Meta/002 Archive/003 Assets/Categories/Improvement.md\",\"color\":\"#f5c2e7\"}]",
+    "komo-youtube-item-1": ["Js-__CTJ2Qk","2tVl7y_rRBI","aHv6DteTkoI","YSNyYQj8dzU","er4etgqkZjI","4y3o3aN8ilI","ekO7kU8SrVc","3Xvu9jCxj4Y","Whx9h8weG2Y","-ZDG3d4Xs5M","53YFg6rUmoQ","pRJqEeyD1Mg","tVV26npji58","D8K0-lYtL7o","wTK9UmNa1Cg","qdbp-5p7e9Y","gm04ZJqv2XY","AsssXguxY_Y","zygDT-YFrq4","WysZLu5TerA","Cb0lB7FA_Ig","PLish7wDyKU","Ynra5YW9q9w","KFViGVvGgrI","_mXlO2mbNcc","VqbGedIcf1c","WAvyZPEFPGs","f8twDWK8Y8g","dlhIQMWQMwM","gWpPGWVWcQQ","5SYtcKXt2eo","RrH-5PBmo2A","NDhlps_uMwo","mYojCyS_9UE","JiqPYP_betE","BDjSphscwYs"],
+    "komo-h-ذكر الله-d3": "1"
   }
 }
 KOMOREBI_DATA_END -->

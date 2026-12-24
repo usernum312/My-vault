@@ -1,7 +1,5 @@
 ---
 icon: lucide-cog
-cssclasses:
-  - metadata-clean
 ---
 ```dataviewjs
 // 1. كود : نقل المذكرات القديمة (صامت تماماً)
@@ -453,8 +451,8 @@ if (lastRun !== today) {
 const todayDash = moment().format("YYYY-MM-DD");
 const todayParts = moment().format("MMM DD YYYY");
 
-const dictionary = ["note-fold", "search", "vConsole", "theme", "communityPluginSortOrder", "pdfjs.sidebarView", "file-explorer-unfold", "last-plugin-update-check"];
-const excludes = ["Book inclusions", "Interesting Topic"];
+const dictionary = ["note-fold", "search", "vConsole", "theme", "communityPluginSortOrder", "pdfjs.sidebarView", "file-explorer-unfold", "last-plugin-update-check", "last-startup", "base-font-size", "mermaid-vault-trust"];
+const excludes = ["Book inclusions"];
 const keysToDelete = [];
 
 const dateDashRegex = /\d{4}-\d{2}-\d{2}/;
@@ -503,7 +501,7 @@ if (deletedCount > 0) {
 }
 ```
 ```dataviewjs
-// 12. ماحي الباكلينكس: حذف الواجهة الخاصة بالروابط الخلفية فور ظهورها
+/* 12. ماحي الباكلينكس: حذف الواجهة الخاصة بالروابط الخلفية فور ظهورها
 function closeBacklinksLeaf() {
     app.workspace.iterateAllLeaves(leaf => {
         if (leaf.view && typeof leaf.view.getViewType === "function" && leaf.view.getViewType() === "backlink") {
@@ -520,7 +518,7 @@ const layoutChangeRef = app.workspace.on("layout-change", () => {
 
 dv.container.onunload = () => {
     app.workspace.offref(layoutChangeRef);
-};
+};*/
 ```
 ```dataviewjs
 // 13. مهيئ الورك سبيس: جعل الورك سبيس بتاريخ اليوم

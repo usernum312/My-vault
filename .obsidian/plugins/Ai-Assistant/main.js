@@ -24,13 +24,6 @@ const DEFAULT_SETTINGS = {
   autoCheckHealth: true,
   timeoutMs: 120000,
   showTokenCounter: true,
-  shortcuts: {
-    newConversation: '',
-    saveConversation: '',
-    settings: '',
-    askSelection: '',
-    editSelection: ''
-  },
   conversationsFolder: "AI Conversations",
   // Keep a Markdown copy of each conversation up to date in the folder above (off by default).
   autosaveConversations: false,
@@ -106,14 +99,6 @@ const DEFAULT_SETTINGS = {
   keepUndoEntries: 20,
   // Set once the notice about the removed default shortcuts has been shown.
   hotkeyNoticeShown: false,
-  // Vault search: a local index of your notes (titles, headings, tags, text) for the search window, Relevant Notes and the AI.
-  vaultSearchEnabled: true,
-  vaultSearchExclude: [],
-  vaultSearchIncludeChats: false,
-  // YouTube transcripts: the folder saved transcripts go to, the preferred caption language, and the AI tool.
-  youtubeEnabled: true,
-  youtubeFolder: 'YouTube',
-  youtubeLanguage: 'en',
   // Anthropic prompt caching: the tool list, system prompt and conversation so far are cached for a few minutes, so repeated rounds cost less and start faster.
   promptCaching: true,
   // Commands you define yourself: [{ id, name, prompt }] with {selection}, {activeNote}, {folder}, {#tag} in the prompt.
@@ -2673,134 +2658,6 @@ async function extractBinaryText(ext, buffer, deps = {}) {
   return capText(text);
 }
 
-// ==================== YOUTUBE TRANSCRIPTS (PDR 6.2) ====================
-
-const YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
-
-/** The 11-character video id from a watch, short, embed, shorts or live link (or the bare id). Null if none. */
-function youtubeVideoId(input) {
-  const raw = String(input || '').trim();
-  if (/^[\w-]{11}$/.test(raw)) return raw;
-  let u;
-  try { u = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw); } catch (_) { return null; }
-  const host = u.hostname.replace(/^(www|m|music)\./, '');
-  let id = null;
-  if (host === 'youtu.be') id = u.pathname.split('/')[1];
-  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
-    if (u.pathname === '/watch') id = u.searchParams.get('v');
-    else { const m = u.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/); if (m) id = m[1]; }
-  }
-  return id && /^[\w-]{11}$/.test(id) ? id : null;
-}
-
-/** Reads one JSON object starting at the first "{" after `from`, honouring strings and escapes. */
-function extractJsonObject(text, from) {
-  const start = text.indexOf('{', from);
-  if (start < 0) return null;
-  let depth = 0, inStr = false, esc = false;
-  for (let i = start; i < text.length; i++) {
-    const c = text[i];
-    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
-    if (c === '"') inStr = true;
-    else if (c === '{') depth++;
-    else if (c === '}' && --depth === 0) { try { return JSON.parse(text.slice(start, i + 1)); } catch (_) { return null; } }
-  }
-  return null;
-}
-
-/** Title, channel, length and caption tracks from a watch page's HTML. */
-function parsePlayerResponse(html) {
-  const marker = html.indexOf('ytInitialPlayerResponse');
-  const player = marker >= 0 ? extractJsonObject(html, html.indexOf('=', marker)) : null;
-  if (!player) return null;
-  const vd = player.videoDetails || {};
-  const status = player.playabilityStatus || {};
-  const tracks = ((player.captions || {}).playerCaptionsTracklistRenderer || {}).captionTracks || [];
-  return { title: vd.title || '', author: vd.author || '', seconds: Number(vd.lengthSeconds) || 0, status: status.status || 'OK', reason: status.reason || '', tracks };
-}
-
-/** Prefers the requested language, then English, then a human-made track over an automatic one. */
-function chooseCaptionTrack(tracks, lang = 'en') {
-  const norm = (t) => String(t.languageCode || '').toLowerCase();
-  const want = String(lang || 'en').toLowerCase();
-  const score = (t) => (norm(t) === want ? 4 : norm(t).split('-')[0] === want.split('-')[0] ? 3 : norm(t).startsWith('en') ? 2 : 0) + (t.kind === 'asr' ? 0 : 1);
-  return [...tracks].sort((a, b) => score(b) - score(a))[0] || null;
-}
-
-function parseJson3Transcript(body) {
-  let data;
-  try { data = JSON.parse(body); } catch (_) { return []; }
-  const out = [];
-  for (const ev of (data && data.events) || []) {
-    if (!ev.segs) continue;
-    const text = ev.segs.map(s => s.utf8 || '').join('').replace(/\s+/g, ' ').trim();
-    if (text) out.push({ t: (ev.tStartMs || 0) / 1000, text });
-  }
-  return out;
-}
-
-function parseTimedTextXml(body) {
-  const out = [];
-  for (const m of String(body).matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/g)) {
-    const start = parseFloat((m[1].match(/\bstart="([\d.]+)"/) || [])[1]);
-    const text = xmlDecode(xmlDecode(m[2].replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ').trim();
-    if (text && !Number.isNaN(start)) out.push({ t: start, text });
-  }
-  return out;
-}
-
-function clock(sec) {
-  sec = Math.max(0, Math.floor(sec));
-  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-  return (h ? `${h}:${String(m).padStart(2, '0')}` : String(m)) + `:${String(s).padStart(2, '0')}`;
-}
-
-/** Joins caption lines into paragraphs, each starting with the time it begins: "[1:30] text…". */
-function formatTranscript(entries, everySeconds = 30) {
-  const paras = [];
-  let cur = null;
-  for (const e of entries) {
-    if (!cur || e.t - cur.t >= everySeconds) { cur = { t: e.t, parts: [] }; paras.push(cur); }
-    cur.parts.push(e.text);
-  }
-  return paras.map(p => `[${clock(p.t)}] ${p.parts.join(' ')}`).join('\n\n');
-}
-
-/**
- * Downloads the captions of a YouTube video. `request` is Obsidian's requestUrl (so there is no browser
- * cross-site limit). Works only for videos that have captions (written or automatic).
- * @returns {{id, url, title, author, seconds, lang, auto, entries, text}}
- */
-async function fetchYouTubeTranscript(input, { request, lang = 'en', every = 30 } = {}) {
-  const id = youtubeVideoId(input);
-  if (!id) throw new Error('That does not look like a YouTube link.');
-  const url = `https://www.youtube.com/watch?v=${id}`;
-  const headers = { 'User-Agent': YT_UA, 'Accept-Language': `${lang},en;q=0.8`, Cookie: 'CONSENT=PENDING+999; SOCS=CAI' };
-  let page;
-  try { page = await request({ url, headers, throw: false }); } catch (_) { throw new Error('YouTube could not be reached.'); }
-  if (page.status >= 400) throw new Error(`YouTube returned ${page.status}.`);
-  const info = parsePlayerResponse(String(page.text || ''));
-  if (!info) throw new Error('YouTube did not return the video details (it may be asking for a consent or sign-in page).');
-  if (info.status !== 'OK') throw new Error(`This video cannot be read: ${info.reason || info.status}.`);
-  const track = chooseCaptionTrack(info.tracks, lang);
-  if (!track || !track.baseUrl) throw new Error('This video has no captions.');
-  const base = String(track.baseUrl).replace(/([?&])fmt=[^&]*&?/, '$1').replace(/[?&]$/, '');
-  const sep = base.includes('?') ? '&' : '?';
-  let entries = [];
-  try { entries = parseJson3Transcript(String((await request({ url: `${base}${sep}fmt=json3`, headers, throw: false })).text || '')); } catch (_) { /* try the XML form */ }
-  if (!entries.length) {
-    try { entries = parseTimedTextXml(String((await request({ url: base, headers, throw: false })).text || '')); } catch (_) { /* handled below */ }
-  }
-  if (!entries.length) throw new Error('The captions could not be downloaded.');
-  return { id, url, title: info.title, author: info.author, seconds: info.seconds, lang: track.languageCode || lang, auto: track.kind === 'asr', entries, text: formatTranscript(entries, every) };
-}
-
-/** A safe note file name from a video title. */
-function transcriptFileName(title, id) {
-  const clean = String(title || '').replace(/[\\\/:*?"<>|#^\[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
-  return clean || `YouTube ${id}`;
-}
-
 // ==================== AI FILE EDITOR ====================
 
 /**
@@ -3196,46 +3053,46 @@ class DiffViewModal extends Modal {
 
     // ── Header ────────────────────────────────────────────────────────────
     const header = contentEl.createDiv({ cls: 'ai-diff-header' });
-    header.addClass('aip-s5f9bd2ae');
+    aipClass(header, 'aip-s5f9bd2ae');
 
     const titleWrap = header.createDiv();
-    titleWrap.addClass('aip-s4518c18d');
+    aipClass(titleWrap, 'aip-s4518c18d');
 
     const titleIcon = titleWrap.createSpan();
     setIcon(titleIcon, 'git-compare');
-    titleIcon.addClass('aip-s6713da65');
+    aipClass(titleIcon, 'aip-s6713da65');
 
     const titleText = titleWrap.createEl('h2', { text: 'Review AI Changes' });
-    titleText.addClass('aip-s74b2995b');
+    aipClass(titleText, 'aip-s74b2995b');
 
     const changedCount = this.fileDiffs.filter(d => DiffComputer.hasChanges(d.diff)).length;
     const subtitle = header.createDiv({
       text: `${changedCount} of ${this.fileDiffs.length} file${this.fileDiffs.length !== 1 ? 's' : ''} modified`
     });
-    subtitle.addClass('aip-sc31d6820');
+    aipClass(subtitle, 'aip-sc31d6820');
 
     // ── Scrollable diff body ──────────────────────────────────────────────
     const body = contentEl.createDiv({ cls: 'ai-diff-body' });
-    body.addClass('aip-s63ac2c09');
+    aipClass(body, 'aip-s63ac2c09');
 
     this.fileDiffs.forEach(fd => this._renderFileDiff(body, fd));
 
     // ── Footer ────────────────────────────────────────────────────────────
     const footer = contentEl.createDiv({ cls: 'ai-diff-footer' });
-    footer.addClass('aip-sbb73f336');
+    aipClass(footer, 'aip-sbb73f336');
     this.footer = footer;
 
     const selectionHint = footer.createDiv({ cls: 'ai-diff-hint' });
-    selectionHint.addClass('aip-scd6be3c8');
+    aipClass(selectionHint, 'aip-scd6be3c8');
     selectionHint.textContent    = 'Uncheck files you want to skip';
     this.selectionHint = selectionHint;
 
     const cancelBtn = footer.createEl('button', { text: 'Cancel' });
-    cancelBtn.addClass('aip-s3b1b264a');
+    aipClass(cancelBtn, 'aip-s3b1b264a');
     this.cancelBtn = cancelBtn;
 
     const applyBtn = footer.createEl('button');
-    applyBtn.addClass('aip-sc6bf355d');
+    aipClass(applyBtn, 'aip-sc6bf355d');
     this.applyBtn = applyBtn;
 
     const applyIcon = applyBtn.createSpan();
@@ -3292,7 +3149,7 @@ class DiffViewModal extends Modal {
     this.cancelBtn.textContent = 'Close';
 
     const revertBtn = this.footer.createEl('button', { cls: 'ai-diff-revert-btn' });
-    revertBtn.addClass('aip-s476d6289');
+    aipClass(revertBtn, 'aip-s476d6289');
 
     const revertIcon = revertBtn.createSpan();
     setIcon(revertIcon, 'undo-2');
@@ -3326,16 +3183,16 @@ class DiffViewModal extends Modal {
    */
   _renderFileDiff(body, fd) {
     const section = body.createDiv({ cls: 'ai-diff-file-section' });
-    section.addClass('aip-s4c9e8405');
+    aipClass(section, 'aip-s4c9e8405');
 
     // ── File header row ──────────────────────────────────────────────────
     const fileHeader = section.createDiv({ cls: 'ai-diff-file-header' });
-    fileHeader.addClass('aip-saf3f2a38');
+    aipClass(fileHeader, 'aip-saf3f2a38');
 
     // Checkbox — controls whether this file's changes get applied
     const cbWrap = fileHeader.createDiv();
     const cb = cbWrap.createEl('input', { type: 'checkbox' });
-    cb.addClass('aip-sc8aa8aa');
+    aipClass(cb, 'aip-sc8aa8aa');
     cb.checked      = fd.selected;
     cb.addEventListener('change', (e) => { fd.selected = e.target.checked; });
     cb.addEventListener('click', e => e.stopPropagation());
@@ -3346,7 +3203,7 @@ class DiffViewModal extends Modal {
     aipSet(fileIcon, 'color', fd.error ? 'var(--text-error)' : 'var(--text-muted)');
 
     const filePath = fileHeader.createSpan({ text: fd.file.path });
-    filePath.addClass('aip-s518396dc');
+    aipClass(filePath, 'aip-s518396dc');
 
     // Change summary badge
     const addedCount   = fd.diff.filter(d => d.type === 'added').length;
@@ -3354,29 +3211,29 @@ class DiffViewModal extends Modal {
 
     if (fd.error) {
       const errBadge = fileHeader.createSpan({ text: `⚠ ${fd.error}` });
-      errBadge.addClass('aip-s30abd49c');
+      aipClass(errBadge, 'aip-s30abd49c');
     } else if (!DiffComputer.hasChanges(fd.diff)) {
       const noBadge = fileHeader.createSpan({ text: 'No changes' });
-      noBadge.addClass('aip-s7fca1955');
+      aipClass(noBadge, 'aip-s7fca1955');
     } else {
       if (addedCount > 0) {
         const addBadge = fileHeader.createSpan({ text: `+${addedCount}` });
-        addBadge.addClass('aip-scee5b581');
+        aipClass(addBadge, 'aip-scee5b581');
       }
       if (removedCount > 0) {
         const remBadge = fileHeader.createSpan({ text: `-${removedCount}` });
-        remBadge.addClass('aip-s597f6764');
+        aipClass(remBadge, 'aip-s597f6764');
       }
     }
 
     // Collapse chevron
     const chevron = fileHeader.createSpan();
     setIcon(chevron, 'chevron-down');
-    chevron.addClass('aip-s9b2bb129');
+    aipClass(chevron, 'aip-s9b2bb129');
 
     // ── Diff content (collapsible) ───────────────────────────────────────
     const diffContent = section.createDiv({ cls: 'ai-diff-content' });
-    diffContent.addClass('aip-se0a78fdc');
+    aipClass(diffContent, 'aip-se0a78fdc');
 
     // Toggle collapse on header click
     let collapsed = false;
@@ -3388,7 +3245,7 @@ class DiffViewModal extends Modal {
 
     if (fd.error || !DiffComputer.hasChanges(fd.diff)) {
       const msg = diffContent.createDiv();
-      msg.addClass('aip-s29ba997c');
+      aipClass(msg, 'aip-s29ba997c');
       msg.textContent   = fd.error ? `Error: ${fd.error}` : '✓ No changes — file content is identical';
       return;
     }
@@ -3427,10 +3284,10 @@ class DiffViewModal extends Modal {
     const renderLine = (container, idx) => {
       const { type, line } = diff[idx];
       const lineEl = container.createDiv({ cls: `ai-diff-line ai-diff-${type}` });
-      lineEl.addClass('aip-sd5df350b');
+      aipClass(lineEl, 'aip-sd5df350b');
 
       const marker = lineEl.createSpan({ text: type === 'added' ? '+' : type === 'removed' ? '−' : ' ' });
-      marker.addClass('aip-s8646b4eb');
+      aipClass(marker, 'aip-s8646b4eb');
 
       let strong = null;
       if (type === 'added') {
@@ -3457,7 +3314,7 @@ class DiffViewModal extends Modal {
           if (!seg.changed) { lineEl.appendChild(document.createTextNode(seg.text)); return; }
           const hl = lineEl.createSpan({ text: seg.text });
           aipSet(hl, 'background', strong);     // darker shade only where the words differ
-          hl.addClass('aip-sc813dbcc');
+          aipClass(hl, 'aip-sc813dbcc');
         });
       }
     };
@@ -3489,12 +3346,12 @@ class DiffViewModal extends Modal {
   _renderGap(container, start, end, renderLine) {
     const CHUNK = 100, MAX_ALL = 3000;
     const sep = container.createDiv({ cls: 'ai-diff-sep' });
-    sep.addClass('aip-sf251a2ec');
+    aipClass(sep, 'aip-sf251a2ec');
 
     const label = sep.createSpan();
     const mkLink = (text) => {
       const l = sep.createSpan({ text });
-      l.addClass('aip-s70acceb4');
+      aipClass(l, 'aip-s70acceb4');
       return l;
     };
     const moreLink = mkLink(`Show ${CHUNK} more`);
@@ -4019,33 +3876,6 @@ body {
   }
 }
 
-/* --- search, relevant notes, sources and citations --- */
-.aip-search { min-width: min(640px, 92vw); }
-.aip-search-input { width: 100%; margin-bottom: var(--aip-gap-2); }
-.aip-results { display: flex; flex-direction: column; gap: var(--aip-gap-2); max-height: 60vh; overflow-y: auto; }
-.aip-relevant { padding: 0; display: flex; flex-direction: column; height: 100%; }
-.aip-relevant .aip-results { padding: var(--aip-gap-3); flex: 1; max-height: none; }
-.aip-result { border: 1px solid var(--aip-border); border-radius: var(--aip-radius); padding: var(--aip-gap-2) var(--aip-gap-3); cursor: pointer; transition: border-color var(--aip-fast) ease, background-color var(--aip-fast) ease; }
-.aip-result:hover, .aip-result.is-selected { border-color: var(--aip-focus); background: var(--background-secondary); }
-.aip-result:focus-visible { outline: 2px solid var(--aip-focus); outline-offset: 2px; }
-.aip-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--aip-gap-3); }
-.aip-result-title { font-weight: var(--font-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.aip-result-path { color: var(--text-muted); font-size: var(--font-smallest); }
-.aip-result-reasons { color: var(--text-accent); font-size: var(--font-smallest); }
-.aip-result-snippet { margin-top: var(--aip-gap-1); font-size: var(--font-smaller); }
-.aip-result-actions { display: flex; justify-content: flex-end; margin-top: var(--aip-gap-2); }
-.aip-relbar { flex: 0 0 64px; height: 6px; border-radius: 3px; background: var(--aip-border); overflow: hidden; }
-.aip-relbar-fill { height: 100%; width: calc(var(--aip-w, 0) * 1%); background: var(--interactive-accent); }
-.aip-sources-panel { margin-top: var(--aip-gap-2); font-size: var(--font-smaller); }
-.aip-sources-panel > summary { cursor: pointer; color: var(--text-muted); }
-.aip-source { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--aip-gap-2); padding: var(--aip-gap-1) 0; border-top: 1px solid var(--aip-border); }
-.aip-source-n { color: var(--text-accent); font-weight: var(--font-semibold); }
-.aip-source-title { cursor: pointer; color: var(--text-accent); background: none; border: none; padding: 0; text-align: left; box-shadow: none; }
-.aip-source-meta { color: var(--text-muted); font-size: var(--font-smallest); }
-.aip-source-snippet { grid-column: 2; }
-.aip-source .aip-relbar { grid-column: 2; margin-top: var(--aip-gap-1); }
-.aip-cite { font-size: 0.8em; vertical-align: super; }
-.aip-cite button { color: var(--text-accent); cursor: pointer; background: none; border: none; padding: 0 1px; box-shadow: none; font-size: inherit; }
 .aip-hidden { display: none !important; }
 
 /* --- Quick Ask --- */
@@ -4475,6 +4305,46 @@ function aipGet(el, prop) {
   return el.style.getPropertyValue('--aip-p-' + prop.replace(/[A-Z]/g, c => '-' + c.toLowerCase())) || '';
 }
 
+/** Which style properties each generated class sets (read once from its CSS). */
+let AIP_CLASS_PROPS = null;
+const AIP_SHORTHANDS = {
+  padding: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'],
+  margin: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'],
+  border: ['border-top', 'border-right', 'border-bottom', 'border-left', 'border-width', 'border-style', 'border-color'],
+  background: ['background-color'],
+  overflow: ['overflow-x', 'overflow-y'],
+  flex: ['flex-grow', 'flex-shrink', 'flex-basis']
+};
+function aipClassProps() {
+  if (AIP_CLASS_PROPS) return AIP_CLASS_PROPS;
+  const map = new Map();
+  const re = /^\.(aip-s[0-9a-f]{7,8})(?:\.aip-s[0-9a-f]{7,8})* \{([^}]*)\}/gm;
+  let m;
+  while ((m = re.exec(GENERATED_CSS)) !== null) {
+    map.set(m[1], m[2].split(';').map(d => d.split(':')[0].trim()).filter(Boolean));
+  }
+  AIP_CLASS_PROPS = map;
+  return map;
+}
+
+/**
+ * Applies a generated class to an element. The last assignment must win, as it did with inline styles:
+ * a value set earlier through aipSet for the same property is dropped, because its class has the
+ * higher priority and would otherwise cover this one (that is what hid the + button under Send).
+ */
+function aipClass(el, cls) {
+  const props = aipClassProps().get(cls);
+  if (props) {
+    for (const p of props) {
+      for (const k of [p].concat(AIP_SHORTHANDS[p] || [])) {
+        el.classList.remove('aip-p-' + k, 'aip-pi-' + k);
+        el.style.removeProperty('--aip-p-' + k);
+      }
+    }
+  }
+  el.classList.add(cls);
+}
+
 /** Adds the design stylesheet once. Returns the element (or null when there is no document). */
 function installDesignCss(doc) {
   if (!doc || !doc.head) return null;
@@ -4759,464 +4629,6 @@ function summarizeChatIngest(r) {
     parts.push(`skipped ${r.skipped.length}: ${first}${r.skipped.length > 2 ? ' …' : ''}`);
   }
   return parts.length ? parts.join('; ') + '.' : '';
-}
-
-// ==================== VAULT SEARCH AND RELEVANT NOTES (PDR 6.1) ====================
-
-const VAULT_INDEX_VERSION = 1;
-const VAULT_BODY_MAX_BYTES = 600000;      // bigger notes are indexed by title, path and tags only
-const VAULT_FILES_PER_TICK = 25;          // notes read per slice, so indexing never freezes the app
-const VAULT_MAX_TERMS_PER_NOTE = 400;
-const VAULT_BOOST = { title: 4, path: 2, heading: 2.5, tag: 3, body: 1 };
-const VAULT_K1 = 1.2;
-const VAULT_B = 0.75;
-const VIEW_TYPE_RELEVANT_NOTES = 'ai-relevant-notes';
-
-/** Front matter tags, headings (with offsets in the body) and inline #tags of one note. Code fences are skipped. */
-function parseNoteStructure(text) {
-  const src = String(text || '');
-  const tags = new Set();
-  let body = src;
-  const fm = src.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (fm) {
-    body = src.slice(fm[0].length);
-    const block = fm[1];
-    const add = (t) => { const v = String(t).trim().replace(/^#/, '').replace(/^["']|["']$/g, ''); if (v) tags.add(v); };
-    const inline = block.match(/^tags:\s*\[(.*)\]\s*$/m);
-    const list = block.match(/^tags:\s*\r?\n((?:[ \t]*-[ \t]*.+\r?\n?)+)/m);
-    const scalar = block.match(/^tags:[ \t]*([^\[\r\n].*)$/m);
-    if (inline) inline[1].split(',').forEach(add);
-    else if (list) list[1].split(/\r?\n/).forEach(l => { const m = l.match(/^[ \t]*-[ \t]*(.+)$/); if (m) add(m[1]); });
-    else if (scalar) scalar[1].split(/[,\s]+/).forEach(add);
-  }
-  const headings = [];
-  let offset = 0, fence = false;
-  for (const line of body.split('\n')) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    else if (!fence) {
-      const h = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-      if (h) headings.push({ text: h[2].trim(), level: h[1].length, offset });
-      else for (const m of line.matchAll(/(?:^|\s)#([\p{L}\p{N}_\/-]*[\p{L}_][\p{L}\p{N}_\/-]*)/gu)) tags.add(m[1]);
-    }
-    offset += line.length + 1;
-  }
-  return { body, headings, tags: [...tags] };
-}
-
-/** The passage of a note that best matches the query words, with the heading it sits under. */
-function bestPassage(text, queryTokens, maxChars = 220) {
-  const st = parseNoteStructure(text);
-  const body = st.body;
-  const want = new Set(queryTokens);
-  let best = null;
-  let pos = 0;
-  for (const part of body.split(/\n\s*\n/)) {
-    const start = body.indexOf(part, pos);
-    pos = start + part.length;
-    const clean = part.trim();
-    if (!clean || /^#{1,6}\s/.test(clean) && clean.indexOf('\n') < 0) continue;
-    const toks = searchTokens(clean);
-    if (!toks.length) continue;
-    const seen = new Set(toks.filter(t => want.has(t)));
-    const hits = toks.reduce((n, t) => n + (want.has(t) ? 1 : 0), 0);
-    const score = seen.size * 3 + Math.min(hits, 6);
-    if (!best || score > best.score) best = { score, text: clean, start };
-  }
-  if (!best) return { snippet: '', heading: '' };
-  let heading = '';
-  for (const h of st.headings) { if (h.offset <= best.start) heading = h.text; else break; }
-  let snip = best.text.replace(/\s+/g, ' ');
-  if (snip.length > maxChars) {
-    const folded = foldSearchText(snip);
-    let at = -1;
-    for (const t of want) { const i = folded.indexOf(t.slice(0, Math.max(3, t.length - 1))); if (i >= 0 && (at < 0 || i < at)) at = i; }
-    const from = Math.max(0, Math.min(at < 0 ? 0 : at - 40, snip.length - maxChars));
-    snip = (from > 0 ? '… ' : '') + snip.slice(from, from + maxChars).trim() + (from + maxChars < snip.length ? ' …' : '');
-  }
-  return { snippet: snip, heading };
-}
-
-class VaultSearchIndex {
-  constructor(plugin) {
-    this.plugin = plugin;
-    this.docs = null;            // path -> { sig, title, tags, h, len, tf }
-    this._inv = null;            // term -> [docIndex, tf, ...] (flat), built on demand
-    this._paths = null;
-    this._stats = null;
-    this._dirty = false;
-    this._saveTimer = null;
-    this._refreshing = null;
-    this._touchTimer = null;
-    this.builtOnce = false;
-  }
-
-  get path() { return `${this.plugin.manifest.dir}/vault-index.json`; }
-
-  async _load() {
-    if (this.docs) return;
-    this.docs = new Map();
-    try {
-      const parsed = JSON.parse(await this.plugin.app.vault.adapter.read(this.path));
-      if (parsed && parsed.v === VAULT_INDEX_VERSION && parsed.docs) for (const [p, d] of Object.entries(parsed.docs)) this.docs.set(p, d);
-    } catch (_) { /* no index yet */ }
-  }
-
-  _scheduleSave() {
-    this._dirty = true;
-    if (this._saveTimer) return;
-    this._saveTimer = setTimeout(() => { this._saveTimer = null; this.flush().catch(() => {}); }, 5000);
-  }
-
-  async flush() {
-    if (!this._dirty || !this.docs) return;
-    this._dirty = false;
-    const obj = {};
-    for (const [p, d] of this.docs) obj[p] = d;
-    try { await this.plugin.app.vault.adapter.write(this.path, JSON.stringify({ v: VAULT_INDEX_VERSION, docs: obj })); } catch (_) { this._dirty = true; }
-  }
-
-  /** Folders left out of the index (the saved-conversations folder too, unless the user wants chats searched). */
-  _excluded() {
-    const s = this.plugin.settings;
-    const list = Array.isArray(s.vaultSearchExclude) ? s.vaultSearchExclude.slice() : [];
-    if (!s.vaultSearchIncludeChats) list.push(s.conversationsFolder || 'AI Conversations');
-    return list.map(f => String(f || '').trim().replace(/^\/+|\/+$/g, '')).filter(Boolean);
-  }
-
-  _included(path) {
-    return !this._excluded().some(f => path === f || path.startsWith(f + '/'));
-  }
-
-  _buildDoc(file, text) {
-    const tf = {};
-    const add = (t, w) => { for (const tok of searchTokens(t)) tf[tok] = (tf[tok] || 0) + w; };
-    const title = file.basename || String(file.path).split('/').pop().replace(/\.md$/i, '');
-    add(title, VAULT_BOOST.title);
-    add(String(file.path).replace(/\.md$/i, '').replace(/[\/_-]+/g, ' '), VAULT_BOOST.path);
-    let tags = [], h = [];
-    if (text !== null) {
-      const st = parseNoteStructure(text);
-      tags = st.tags;
-      h = st.headings.slice(0, 60).map(x => x.text);
-      st.headings.forEach(x => add(x.text, VAULT_BOOST.heading));
-      tags.forEach(t => add(t.replace(/[\/_-]+/g, ' '), VAULT_BOOST.tag));
-      add(st.body, VAULT_BOOST.body);
-    }
-    let entries = Object.entries(tf);
-    if (entries.length > VAULT_MAX_TERMS_PER_NOTE) {
-      entries.sort((a, b) => b[1] - a[1]);
-      entries = entries.slice(0, VAULT_MAX_TERMS_PER_NOTE);
-    }
-    let len = 0;
-    const out = {};
-    for (const [k, v] of entries) { out[k] = Math.round(v * 100) / 100; len += v; }
-    return { sig: `${file.stat.mtime}:${file.stat.size}`, title, tags, h, len: Math.round(len * 100) / 100, tf: out };
-  }
-
-  /** Reads new or changed notes (a slice at a time), forgets deleted ones. Concurrent calls share one run. */
-  refresh(opts = {}) {
-    if (this._refreshing) return this._refreshing;
-    this._refreshing = this._refresh(opts).finally(() => { this._refreshing = null; });
-    return this._refreshing;
-  }
-
-  async _refresh({ onProgress, force = false } = {}) {
-    await this._load();
-    const vault = this.plugin.app.vault;
-    const files = vault.getMarkdownFiles().filter(f => this._included(f.path));
-    const live = new Set(files.map(f => f.path));
-    for (const p of [...this.docs.keys()]) if (!live.has(p)) { this.docs.delete(p); this._invalidate(); }
-    const todo = files.filter(f => force || !this.docs.has(f.path) || this.docs.get(f.path).sig !== `${f.stat.mtime}:${f.stat.size}`);
-    let done = 0;
-    for (let i = 0; i < todo.length; i += VAULT_FILES_PER_TICK) {
-      for (const f of todo.slice(i, i + VAULT_FILES_PER_TICK)) {
-        let text = null;
-        if (f.stat.size <= VAULT_BODY_MAX_BYTES) { try { text = await vault.cachedRead(f); } catch (_) { continue; } }
-        this.docs.set(f.path, this._buildDoc(f, text));
-        done++;
-      }
-      this._invalidate();
-      if (onProgress) onProgress(Math.min(todo.length, i + VAULT_FILES_PER_TICK), todo.length);
-      if (todo.length > VAULT_FILES_PER_TICK) await new Promise(r => setTimeout(r, 0));
-    }
-    if (done || this._dirty) this._scheduleSave();
-    this.builtOnce = true;
-    return { indexed: done, total: files.length };
-  }
-
-  _invalidate() { this._inv = null; this._stats = null; this._paths = null; this._dirty = true; }
-
-  /** A note changed: refresh soon (after a pause), but only once an index exists. */
-  touch() {
-    if (!this.builtOnce) return;
-    clearTimeout(this._touchTimer);
-    this._touchTimer = setTimeout(() => { this.refresh().catch(() => {}); }, 4000);
-  }
-
-  async clear({ persisted = true } = {}) {
-    this.docs = new Map();
-    this._invalidate();
-    this.builtOnce = false;
-    if (persisted) { try { await this.plugin.app.vault.adapter.write(this.path, JSON.stringify({ v: VAULT_INDEX_VERSION, docs: {} })); } catch (_) { /* nothing to clear */ } }
-    this._dirty = false;
-  }
-
-  /** Drops the in-memory copy only (the file stays); the next search reloads it. */
-  dropMemory() { this.docs = null; this._invalidate(); this.builtOnce = false; }
-
-  stats() { return { notes: this.docs ? this.docs.size : 0 }; }
-
-  _ensure() {
-    if (this._inv) return;
-    const inv = new Map();
-    const paths = [...this.docs.keys()];
-    let total = 0;
-    paths.forEach((p, i) => {
-      const d = this.docs.get(p);
-      total += d.len;
-      for (const [t, w] of Object.entries(d.tf)) {
-        let a = inv.get(t);
-        if (!a) { a = []; inv.set(t, a); }
-        a.push(i, w);
-      }
-    });
-    this._inv = inv;
-    this._paths = paths;
-    this._stats = { N: paths.length, avgdl: paths.length ? total / paths.length : 1 };
-  }
-
-  _idf(df) { return Math.log(1 + (this._stats.N - df + 0.5) / (df + 0.5)); }
-
-  /**
-   * Ranked notes for a query: BM25 over weighted terms, with prefix matching for words not in the index
-   * and a bonus when every query word is in the title.
-   * @returns {{path, title, score, rel, tags}[]} rel is 0..1 against the best hit
-   */
-  search(query, { limit = 10, folder = '', tag = '', exclude = [] } = {}) {
-    if (!this.docs || !this.docs.size) return [];
-    this._ensure();
-    const toks = [...new Set(searchTokens(query))].slice(0, 12);
-    if (!toks.length) return [];
-    const scores = new Map();
-    const { avgdl } = this._stats;
-    const addTerm = (term, weight) => {
-      const post = this._inv.get(term);
-      if (!post) return;
-      const idf = this._idf(post.length / 2);
-      for (let k = 0; k < post.length; k += 2) {
-        const di = post[k], tf = post[k + 1];
-        const dl = this.docs.get(this._paths[di]).len;
-        const s = weight * idf * (tf * (VAULT_K1 + 1)) / (tf + VAULT_K1 * (1 - VAULT_B + VAULT_B * dl / avgdl));
-        scores.set(di, (scores.get(di) || 0) + s);
-      }
-    };
-    for (const tok of toks) {
-      if (this._inv.has(tok)) { addTerm(tok, 1); continue; }
-      if (tok.length < 3) continue;
-      let n = 0;
-      for (const term of this._inv.keys()) { if (term.startsWith(tok)) { addTerm(term, 0.5); if (++n >= 8) break; } }
-    }
-    const skip = new Set(exclude);
-    const f = String(folder || '').replace(/^\/+|\/+$/g, '');
-    const wantTag = String(tag || '').replace(/^#/, '').toLowerCase();
-    let rows = [];
-    for (const [di, score] of scores) {
-      const path = this._paths[di];
-      if (skip.has(path)) continue;
-      if (f && !(path === f || path.startsWith(f + '/'))) continue;
-      const d = this.docs.get(path);
-      if (wantTag && !d.tags.some(t => t.toLowerCase() === wantTag || t.toLowerCase().startsWith(wantTag + '/'))) continue;
-      const titleToks = new Set(searchTokens(d.title));
-      const all = toks.every(t => titleToks.has(t));
-      rows.push({ path, title: d.title, score: all ? score * 1.3 : score, tags: d.tags });
-    }
-    rows.sort((a, b) => b.score - a.score);
-    rows = rows.slice(0, limit);
-    const top = rows.length ? rows[0].score : 1;
-    rows.forEach(r => { r.rel = top > 0 ? r.score / top : 0; });
-    return rows;
-  }
-
-  /** The words that set one note apart from the rest (highest weight × rarity), for "similar notes". */
-  keyTerms(path, n = 12) {
-    const d = this.docs && this.docs.get(path);
-    if (!d) return [];
-    this._ensure();
-    return Object.entries(d.tf)
-      .map(([t, w]) => [t, w * this._idf((this._inv.get(t) || []).length / 2 || 1)])
-      .sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
-  }
-
-  /** Results with a passage and heading read from each of the top notes. */
-  async searchWithSnippets(query, opts = {}) {
-    await this._load();
-    const rows = this.search(query, opts);
-    const toks = searchTokens(query);
-    const vault = this.plugin.app.vault;
-    for (const r of rows) {
-      r.snippet = ''; r.heading = '';
-      try {
-        const f = vault.getAbstractFileByPath(r.path);
-        if (f) { const p = bestPassage(await vault.cachedRead(f), toks); r.snippet = p.snippet; r.heading = p.heading; }
-      } catch (_) { /* a note that vanished keeps an empty snippet */ }
-    }
-    return rows;
-  }
-}
-
-/** One row per note: title, path (and heading), snippet, relevance bar, and an optional "Add to chat" button. */
-function renderNoteRows(container, items, { onOpen, onAdd, selectedIndex = -1 } = {}) {
-  container.empty();
-  const rows = [];
-  items.forEach((it, i) => {
-    const row = container.createDiv({ cls: 'aip-result' });
-    row.setAttribute('role', 'option');
-    row.tabIndex = 0;
-    row.setAttribute('aria-selected', i === selectedIndex ? 'true' : 'false');
-    row.toggleClass('is-selected', i === selectedIndex);
-    const head = row.createDiv({ cls: 'aip-result-head' });
-    head.createDiv({ text: it.title, cls: 'aip-result-title' });
-    const bar = head.createDiv({ cls: 'aip-relbar' });
-    bar.setAttribute('role', 'img');
-    bar.setAttribute('aria-label', `Relevance ${Math.round((it.rel || 0) * 100)} percent`);
-    bar.createDiv({ cls: 'aip-relbar-fill' }).style.setProperty('--aip-w', String(Math.round((it.rel || 0) * 100)));
-    row.createDiv({ text: it.heading ? `${it.path} › ${it.heading}` : it.path, cls: 'aip-result-path' });
-    if (it.reasons && it.reasons.length) row.createDiv({ text: it.reasons.join(' · '), cls: 'aip-result-reasons' });
-    if (it.snippet) row.createDiv({ text: it.snippet, cls: 'aip-result-snippet' });
-    if (onAdd) {
-      const actions = row.createDiv({ cls: 'aip-result-actions' });
-      const add = actions.createEl('button', { text: 'Add to chat', cls: 'aip-btn' });
-      add.setAttribute('aria-label', `Add ${it.title} to chat`);
-      add.addEventListener('click', (e) => { e.stopPropagation(); onAdd(it); });
-    }
-    row.addEventListener('click', () => onOpen && onOpen(it));
-    row.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === row) { e.preventDefault(); onOpen && onOpen(it); } });
-    rows.push(row);
-  });
-  return rows;
-}
-
-class VaultSearchModal extends Modal {
-  constructor(app, plugin) {
-    super(app);
-    this.plugin = plugin;
-    this.items = [];
-    this.sel = 0;
-    this._timer = null;
-    this._seq = 0;
-  }
-  onOpen() {
-    const { contentEl } = this;
-    contentEl.empty();
-    contentEl.addClass('aip-search');
-    contentEl.createEl('h2', { text: 'Search vault' });
-    const input = contentEl.createEl('input', { cls: 'aip-input aip-search-input' });
-    input.type = 'text';
-    input.placeholder = 'Search your notes…';
-    input.setAttribute('aria-label', 'Search your notes');
-    this.input = input;
-    this.status = contentEl.createDiv({ cls: 'aip-hint' });
-    this.status.setAttribute('aria-live', 'polite');
-    this.list = contentEl.createDiv({ cls: 'aip-results' });
-    this.list.setAttribute('role', 'listbox');
-    input.addEventListener('input', () => { clearTimeout(this._timer); this._timer = setTimeout(() => this.run(), 120); });
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') { e.preventDefault(); this.move(1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); this.move(-1); }
-      else if (e.key === 'Enter') { e.preventDefault(); const it = this.items[this.sel]; if (it) (e.ctrlKey || e.metaKey ? this.addResult(it) : this.openResult(it)); }
-    });
-    if (typeof input.focus === 'function') input.focus();
-    this.plugin.vaultIndex.refresh().then(() => { if (this.input && this.input.value) this.run(); }).catch(() => {});
-    this.status.textContent = 'Type to search. Enter opens, Ctrl/Cmd+Enter adds to chat.';
-  }
-  move(d) {
-    if (!this.items.length) return;
-    this.sel = (this.sel + d + this.items.length) % this.items.length;
-    this.draw();
-  }
-  async run() {
-    const q = this.input.value.trim();
-    const seq = ++this._seq;
-    if (!q) { this.items = []; this.draw(); this.status.textContent = 'Type to search. Enter opens, Ctrl/Cmd+Enter adds to chat.'; return; }
-    const items = await this.plugin.vaultIndex.searchWithSnippets(q, { limit: 12 });
-    if (seq !== this._seq) return;      // a newer search is running
-    this.items = items; this.sel = 0;
-    this.status.textContent = items.length ? `${items.length} result${items.length === 1 ? '' : 's'}` : 'No matching notes.';
-    this.draw();
-  }
-  draw() {
-    renderNoteRows(this.list, this.items, { selectedIndex: this.sel, onOpen: (it) => this.openResult(it), onAdd: (it) => this.addResult(it) });
-  }
-  openResult(it) { this.plugin.openNoteAt(it); this.close(); }      // not named open(): that is Modal.open()
-  addResult(it) { this.plugin.addNoteToChat(it.path); }
-  onClose() { clearTimeout(this._timer); this.contentEl.empty(); }
-}
-
-class RelevantNotesView extends ItemView {
-  constructor(leaf, plugin) {
-    super(leaf);
-    this.plugin = plugin;
-    this._timer = null;
-  }
-  getViewType() { return VIEW_TYPE_RELEVANT_NOTES; }
-  getDisplayText() { return 'Relevant notes'; }
-  getIcon() { return 'files'; }
-  async onOpen() {
-    const root = this.contentEl;
-    root.empty();
-    root.addClass('aip-relevant');
-    const head = root.createDiv({ cls: 'aip-review-head' });
-    head.createEl('h4', { text: 'Relevant notes', cls: 'aip-review-title' });
-    this.subtitle = head.createDiv({ cls: 'aip-review-path' });
-    const refresh = head.createEl('button', { text: 'Refresh', cls: 'aip-btn' });
-    refresh.addEventListener('click', () => this.refresh());
-    this.list = root.createDiv({ cls: 'aip-results' });
-    this.list.setAttribute('role', 'listbox');
-    const again = () => { clearTimeout(this._timer); this._timer = setTimeout(() => this.refresh(), 400); };
-    this.registerEvent(this.app.workspace.on('file-open', again));
-    this.registerEvent(this.app.workspace.on('active-leaf-change', again));
-    await this.refresh();
-  }
-  async refresh() {
-    const file = this.app.workspace.getActiveFile();
-    if (!file || file.extension !== 'md') {
-      this.subtitle.textContent = '';
-      this.list.empty();
-      this.list.createDiv({ text: 'Open a note to see the notes related to it.', cls: 'aip-hint' });
-      return;
-    }
-    this.subtitle.textContent = file.path;
-    const items = await this.plugin.relevantNotes(file);
-    if (!items.length) { this.list.empty(); this.list.createDiv({ text: 'Nothing related found yet. The index may still be building.', cls: 'aip-hint' }); return; }
-    renderNoteRows(this.list, items, { onOpen: (it) => this.plugin.openNoteAt(it), onAdd: (it) => this.plugin.addNoteToChat(it.path) });
-  }
-  async onClose() { clearTimeout(this._timer); this.contentEl.empty(); }
-}
-
-// ==================== CITATIONS AND SOURCES PANEL (PDR 6.3) ====================
-
-/**
- * Splits text into plain pieces and [n] citation markers, where n is one of the retrieved sources.
- * Only numbers that really are sources become citations; anything else stays as the model wrote it.
- */
-function splitCitations(text, validNumbers) {
-  const valid = validNumbers instanceof Set ? validNumbers : new Set(validNumbers);
-  const out = [];
-  let last = 0;
-  for (const m of String(text).matchAll(/\[(\d{1,3})\](?!\()/g)) {
-    const n = Number(m[1]);
-    if (!valid.has(n)) continue;
-    if (m.index > last) out.push({ text: text.slice(last, m.index) });
-    out.push({ cite: n });
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) out.push({ text: text.slice(last) });
-  return out;
-}
-
-/** Which source numbers an answer actually cites (so the panel can mark them). */
-function citedNumbers(text, validNumbers) {
-  return new Set(splitCitations(text, validNumbers).filter(p => p.cite).map(p => p.cite));
 }
 
 // ==================== PROMPT CACHING (PDR 6.8) ====================
@@ -5586,7 +4998,7 @@ class RateLimitError extends Error {
  * gateways answer "429" for a retired model, so the status alone is misleading.
  */
 class ApiError extends Error {
-  constructor({ status = 0, kind = 'unknown', providerMessage = '', retryAfter = 0, model = '' } = {}) {
+  constructor({ status = 0, kind = 'unknown', providerMessage = '', retryAfter = 0, model = '', quota = null } = {}) {
     super(providerMessage || `HTTP ${status}`);
     this.name = 'ApiError';
     this.status = status;
@@ -5594,6 +5006,7 @@ class ApiError extends Error {
     this.providerMessage = providerMessage;
     this.retryAfter = retryAfter;
     this.model = model;
+    this.quota = quota;   // { ids, metrics, model } when the provider says which limit was hit
   }
   /** Worth repeating automatically (transient only). */
   get retryable() {
@@ -5604,7 +5017,7 @@ class ApiError extends Error {
 }
 
 function parseProviderError(text) {
-  const out = { message: '', code: '', type: '', status: '' };
+  const out = { message: '', code: '', type: '', status: '', retryDelay: 0, quotaIds: [], quotaMetrics: [], quotaModel: '' };
   let j = null;
   try { j = JSON.parse(text); } catch (_) {}
   if (Array.isArray(j)) j = j[0];
@@ -5614,6 +5027,18 @@ function parseProviderError(text) {
     out.code    = String(e.code ?? '');
     out.type    = String(e.type ?? '');
     out.status  = String(e.status ?? '');
+    // Google adds what ran out (QuotaFailure) and when to try again (RetryInfo)
+    for (const d of (Array.isArray(e.details) ? e.details : [])) {
+      const t = String(d && d['@type'] || '');
+      if (t.endsWith('RetryInfo') && d.retryDelay) out.retryDelay = Math.ceil(parseFloat(d.retryDelay) || 0);
+      if (t.endsWith('QuotaFailure') && Array.isArray(d.violations)) {
+        for (const v of d.violations) {
+          if (v.quotaId) out.quotaIds.push(String(v.quotaId));
+          if (v.quotaMetric) out.quotaMetrics.push(String(v.quotaMetric));
+          if (!out.quotaModel && v.quotaDimensions && v.quotaDimensions.model) out.quotaModel = String(v.quotaDimensions.model);
+        }
+      }
+    }
   } else if (typeof e === 'string') {
     out.message = e;
   }
@@ -5622,7 +5047,15 @@ function parseProviderError(text) {
 }
 
 function classifyApiError(status, info) {
-  const hay = `${info.code} ${info.type} ${info.status} ${info.message}`.toLowerCase();
+  // Links in the message ("…/docs/rate-limits") must not decide what kind of error this is
+  const hay = `${info.code} ${info.type} ${info.status} ${info.message}`.toLowerCase().replace(/https?:\/\/\S+/g, ' ');
+  const quotaIds = (info.quotaIds || []).join(' ').toLowerCase();
+
+  // Google says exactly which limit was hit: a per-minute one passes by itself, a daily or billing one does not
+  if (quotaIds) {
+    if (/perday|per_day|daily/.test(quotaIds)) return 'quota';
+    if (/perminute|per_minute|persecond|per_second/.test(quotaIds)) return 'rate_limit';
+  }
 
   // The request carried tool definitions the endpoint or model refuses (checked before the
   // model check below, which would otherwise read "model does not support tools" as a retired model)
@@ -5638,7 +5071,7 @@ function classifyApiError(status, info) {
   }
   if (/api[ _-]?key (is )?(not valid|invalid)|invalid[ _-]?api[ _-]?key|incorrect api key|unauthenticated|authentication_error/.test(hay) || status === 401) return 'auth';
   if (/context[ _-]?length|maximum context|too many tokens|prompt is too long|context_length_exceeded|exceeds the (maximum|limit)/.test(hay)) return 'context_too_long';
-  if (/per[ _-]?(minute|second)|requests? per|retry (in|after)|rate[ _-]?limit/.test(hay) && !/insufficient_quota/.test(hay)) return 'rate_limit';
+  if (/per[ _-]?(minute|second)|requests? per|retry (in|after)|rate[ _-]?limit/.test(hay) && !/insufficient_quota|exceeded your current quota/.test(hay)) return 'rate_limit';
   if (/insufficient_quota|exceeded your current quota|billing|credit balance|out of credits|payment required/.test(hay) || status === 402) return 'quota';
   if (status === 403) return 'auth';
   if (status === 429) return 'rate_limit';
@@ -5992,8 +5425,9 @@ class NetworkManager {
             status: response.status,
             kind,
             providerMessage: info.message,
-            retryAfter: parseRetryAfter(response.headers.get('retry-after')),
-            model: modelFromRequest(url, options.body)
+            retryAfter: parseRetryAfter(response.headers.get('retry-after')) || info.retryDelay || 0,
+            model: modelFromRequest(url, options.body),
+            quota: (info.quotaIds.length || info.quotaMetrics.length) ? { ids: info.quotaIds, metrics: info.quotaMetrics, model: info.quotaModel } : null
           });
         }
 
@@ -8112,14 +7546,26 @@ class BaseAIProvider {
     return clean ? `\nProvider said: "${clean.slice(0, 220)}"` : '';
   }
 
+  /** "the free-tier daily limit on requests for \"model\"" — from the quota details the provider sent, if any. */
+  _quotaWords(e) {
+    const q = e.quota;
+    if (!q || !(q.ids.length || q.metrics.length)) return '';
+    const id = q.ids.join(' ');
+    const when = /perday|per_day/i.test(id) ? 'daily' : (/perminute|per_minute/i.test(id) ? 'per-minute' : '');
+    const what = /input_?token/i.test(id + ' ' + q.metrics.join(' ')) ? 'input tokens' : (/request/i.test(id + ' ' + q.metrics.join(' ')) ? 'requests' : 'usage');
+    const tier = /free/i.test(id) ? 'free-tier ' : '';
+    const model = q.model || e.model;
+    return `the ${tier}${when ? when + ' ' : ''}limit on ${what}${model ? ` for "${model}"` : ''}`;
+  }
+
   _describeApiError(e) {
     const p = this.name === 'LocalAI' ? 'Local AI' : this.name;
     const model = e.model ? `"${e.model}"` : 'the selected model';
     const said = this._providerSaid(e.providerMessage);
     switch (e.kind) {
       case 'model_unavailable': return `🤖 ${p} can't use ${model} — it may have been retired, renamed, or your key has no access to it. Choose another model in Settings.${said}`;
-      case 'rate_limit':        return `⏳ ${p} is rate-limiting requests${e.retryAfter ? ` — wait about ${e.retryAfter}s` : ''} and try again.${said}`;
-      case 'quota':             return `💳 ${p}: your quota or credit balance is used up. Check your plan and billing.${said}`;
+      case 'rate_limit': { const w = this._quotaWords(e); return `⏳ ${p} is rate-limiting requests${w ? ` (${w})` : ''}${e.retryAfter ? ` — wait about ${e.retryAfter}s` : ''} and try again.${said}`; }
+      case 'quota': { const w = this._quotaWords(e); return `💳 ${p}: ${w ? w + ' is used up' : 'your quota or credit balance is used up'}. Waiting a minute may be enough if it is a per-minute limit; otherwise check your plan and billing, or choose another model.${said}`; }
       case 'context_too_long':  return `📏 The conversation is too long for ${model}. Start a new chat or shorten the history.${said}`;
       case 'tool_unsupported':  return `🧰 ${p} does not accept tools for ${model}.${said}`;
       case 'server':            return `🛠️ ${p} is having trouble right now (HTTP ${e.status}). Try again in a moment.${said}`;
@@ -10863,8 +10309,6 @@ class PromptAssembler {
     if (s.aiNotifications === true) this.plugin.ensureNotifyToolRegistered();
     if (s.scheduledCommandsEnabled !== false) this.plugin.ensureReminderToolRegistered();
     this.plugin.syncFileToolsRegistration();   // registers (or removes) the file tools to match toolsMode and the file-operations scope
-    this.plugin.syncVaultSearchTool();
-    this.plugin.syncYouTubeTool();
     if (s.mcpEnabled || this.plugin._mcp) await this.plugin.mcp.syncForTurn();
     if (s.aiFolder || this.plugin._agents) {
       const agents = this.plugin.agents;
@@ -12466,7 +11910,7 @@ class SkillDraftModal extends Modal {
     contentEl.empty();
     aipSet(contentEl, 'padding', '20px');
     const title = contentEl.createEl('h3', { text: 'Save as a skill' });
-    title.addClass('aip-s951f9d7');
+    aipClass(title, 'aip-s951f9d7');
 
     const field = (label, el) => { const l = contentEl.createEl('label', { text: label }); aipSet(l, 'display', 'block'); aipSet(l, 'fontWeight', '600'); aipSet(l, 'margin', '10px 0 4px'); return el; };
     const style = (el) => { aipSet(el, 'width', '100%'); aipSet(el, 'boxSizing', 'border-box'); aipSet(el, 'padding', '8px'); aipSet(el, 'borderRadius', '6px'); el.style.border = '1px solid var(--background-modifier-border)'; aipSet(el, 'background', 'var(--background-primary)'); aipSet(el, 'color', 'var(--text-normal)'); return el; };
@@ -12478,19 +11922,19 @@ class SkillDraftModal extends Modal {
     this.bodyEl = style(field('Instructions', contentEl.createEl('textarea')));
     this.bodyEl.value = this.draft.body;
     this.bodyEl.rows = 12;
-    this.bodyEl.addClass('aip-s1745c43a');
+    aipClass(this.bodyEl, 'aip-s1745c43a');
     this.bodyEl.setAttribute('dir', 'auto');
 
     this.errorEl = contentEl.createDiv();
-    this.errorEl.addClass('aip-s76d5f3e0');
+    aipClass(this.errorEl, 'aip-s76d5f3e0');
 
     const row = contentEl.createDiv();
     aipSet(row, 'display', 'flex'); aipSet(row, 'justifyContent', 'flex-end'); aipSet(row, 'gap', '8px'); aipSet(row, 'marginTop', '8px');
     const cancel = row.createEl('button', { text: 'Cancel' });
-    cancel.addClass('aip-sa497a967');
+    aipClass(cancel, 'aip-sa497a967');
     cancel.addEventListener('click', () => this.close());
     this.saveBtn = row.createEl('button', { text: 'Save skill', cls: 'mod-cta' });
-    this.saveBtn.addClass('aip-sa497a967');
+    aipClass(this.saveBtn, 'aip-sa497a967');
     this.saveBtn.addEventListener('click', () => this._save());
   }
 
@@ -14054,29 +13498,29 @@ class PromptModal extends Modal {
 
     // Title
     const titleEl = contentEl.createEl('h3', { text: this._title });
-    titleEl.addClass('aip-se7d4f866');
+    aipClass(titleEl, 'aip-se7d4f866');
 
     // Optional descriptive message
     if (this._message) {
       const msgEl = contentEl.createEl('p', { text: this._message });
-      msgEl.addClass('aip-s3501cd0');
+      aipClass(msgEl, 'aip-s3501cd0');
     }
 
     // Input field
     const input = contentEl.createEl('input', { type: 'text' });
     input.value            = this._initial;
     input.placeholder      = this._placeholder;
-    input.addClass('aip-s95c6bc90');
+    aipClass(input, 'aip-s95c6bc90');
 
     // Button row
     const btnRow = contentEl.createDiv();
-    btnRow.addClass('aip-s9c1f08ee');
+    aipClass(btnRow, 'aip-s9c1f08ee');
 
     const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
-    cancelBtn.addClass('aip-s43b23472');
+    aipClass(cancelBtn, 'aip-s43b23472');
 
     const okBtn = btnRow.createEl('button', { text: 'OK' });
-    okBtn.addClass('aip-sdf2d6bdd');
+    aipClass(okBtn, 'aip-sdf2d6bdd');
 
     const submit = () => {
       const val = input.value;   // NOT trimmed here — callers decide
@@ -14127,16 +13571,16 @@ class EditMessageModal extends Modal {
     aipSet(contentEl, 'borderRadius', '4px');
 
     const titleEl = contentEl.createEl('h3', { text: 'Edit Message' });
-    titleEl.addClass('aip-sed98abff');
+    aipClass(titleEl, 'aip-sed98abff');
 
     const noteEl = contentEl.createEl('p', {
       text: 'Resending will use only the conversation up to this point — later replies will be regenerated.'
     });
-    noteEl.addClass('aip-s242b7705');
+    aipClass(noteEl, 'aip-s242b7705');
 
     const textarea = contentEl.createEl('textarea');
     textarea.value             = this._initial;
-    textarea.addClass('aip-sd8a52ba4');
+    aipClass(textarea, 'aip-sd8a52ba4');
     enableSmartInputDirection(textarea);
 
     // ── Attachments (if any) ──────────────────────────────────────────────
@@ -14144,17 +13588,17 @@ class EditMessageModal extends Modal {
     // message silently kept whatever was attached with no way to see or
     // remove it — it would just reappear after resend looking "stuck".
     const attachmentsWrap = contentEl.createDiv();
-    attachmentsWrap.addClass('aip-s50fbb219');
+    aipClass(attachmentsWrap, 'aip-s50fbb219');
     this._renderAttachmentChips(attachmentsWrap);
 
     const btnRow = contentEl.createDiv();
-    btnRow.addClass('aip-s9c1f08ee');
+    aipClass(btnRow, 'aip-s9c1f08ee');
 
     const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
-    cancelBtn.addClass('aip-s43b23472');
+    aipClass(cancelBtn, 'aip-s43b23472');
 
     const okBtn = btnRow.createEl('button', { text: 'Save & Resend' });
-    okBtn.addClass('aip-sdf2d6bdd');
+    aipClass(okBtn, 'aip-sdf2d6bdd');
 
     const submit = () => {
       const val = textarea.value;
@@ -14183,18 +13627,18 @@ class EditMessageModal extends Modal {
     if (!this._attachments.length) return;
 
     const list = wrap.createDiv();
-    list.addClass('aip-s4ea23117');
+    aipClass(list, 'aip-s4ea23117');
 
     this._attachments.forEach((att, i) => {
       const chip = list.createDiv();
-      chip.addClass('aip-sfc8acfff');
+      aipClass(chip, 'aip-sfc8acfff');
 
       const nameEl = chip.createSpan({ text: att.name || 'Attachment' });
-      nameEl.addClass('aip-s72ed884');
+      aipClass(nameEl, 'aip-s72ed884');
 
       const removeBtn = chip.createEl('button', { text: '✕' });
       removeBtn.title              = 'Remove attachment';
-      removeBtn.addClass('aip-se96b1b73');
+      aipClass(removeBtn, 'aip-se96b1b73');
       removeBtn.addEventListener('click', () => {
         this._attachments.splice(i, 1);
         this._renderAttachmentChips(wrap); // re-render remaining chips
@@ -14229,17 +13673,17 @@ class SelectTextModal extends Modal {
     aipSet(contentEl, 'borderRadius', '4px');
     
     const titleEl = contentEl.createEl('h3', { text: 'Select Text' });
-    titleEl.addClass('aip-sed98abff');
+    aipClass(titleEl, 'aip-sed98abff');
 
     const noteEl = contentEl.createEl('p', {
       text: 'Select any portion of the text below and copy it as usual.'
     });
-    noteEl.addClass('aip-s242b7705');
+    aipClass(noteEl, 'aip-s242b7705');
     
     const textarea = contentEl.createEl('textarea');
     textarea.value    = this._text;
     textarea.readOnly = true;
-    textarea.addClass('aip-sb55b840f');
+    aipClass(textarea, 'aip-sb55b840f');
     
     // --- FIXES THE FOCUS BORDER/OUTLINE ---
     aipSet(textarea, 'outline', 'none'); 
@@ -14250,7 +13694,7 @@ class SelectTextModal extends Modal {
     // ---------------------------------------
 
     const btnRow = contentEl.createDiv();
-    btnRow.addClass('aip-s9c1f08ee');
+    aipClass(btnRow, 'aip-s9c1f08ee');
 
     // Auto-select has been removed. The text will now remain unselected 
     // until the user manually interacts with it.
@@ -14286,33 +13730,33 @@ class ConfirmModal extends Modal {
 
     // Title row with optional warning icon
     const titleRow = contentEl.createDiv();
-    titleRow.addClass('aip-s4e41bed8');
+    aipClass(titleRow, 'aip-s4e41bed8');
 
     if (this._danger) {
       const warnIcon = titleRow.createSpan();
       setIcon(warnIcon, 'alert-triangle');
-      warnIcon.addClass('aip-s68bfe1b3');
+      aipClass(warnIcon, 'aip-s68bfe1b3');
     }
 
     const titleEl = titleRow.createEl('h3', { text: this._title });
-    titleEl.addClass('aip-s4951b574');
+    aipClass(titleEl, 'aip-s4951b574');
     aipSet(titleEl, 'color', this._danger ? 'var(--text-error)' : 'var(--text-normal)');
 
     // Message
     if (this._message) {
       const msgEl = contentEl.createEl('p', { text: this._message });
-      msgEl.addClass('aip-s47a97ad7');
+      aipClass(msgEl, 'aip-s47a97ad7');
     }
 
     // Button row
     const btnRow = contentEl.createDiv();
-    btnRow.addClass('aip-s9c1f08ee');
+    aipClass(btnRow, 'aip-s9c1f08ee');
 
     const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
-    cancelBtn.addClass('aip-s43b23472');
+    aipClass(cancelBtn, 'aip-s43b23472');
 
     const okBtn = btnRow.createEl('button', { text: this._confirmLabel });
-    okBtn.addClass('aip-s3df12465');
+    aipClass(okBtn, 'aip-s3df12465');
     aipSet(okBtn, 'background', this._danger ? 'var(--text-error)' : 'var(--interactive-accent)');
 
     cancelBtn.addEventListener('click', () => { this.close(); this.onSubmit?.(false); });
@@ -14355,15 +13799,15 @@ class AttachModal extends Modal {
       text: '📎 Attach Files or Folders',
       cls: 'ai-attach-title'
     });
-    title.addClass('aip-s917701f4');
+    aipClass(title, 'aip-s917701f4');
 
     // ── Tab bar: Files | Folders | Images ─────────────────────────────────
     const tabBar = contentEl.createDiv({ cls: 'ai-attach-tab-bar' });
-    tabBar.addClass('aip-s23e80944');
+    aipClass(tabBar, 'aip-s23e80944');
 
     const makeTab = (label, tabKey) => {
       const btn = tabBar.createEl('button', { text: label });
-      btn.addClass('aip-sc2f61c13');
+      aipClass(btn, 'aip-sc2f61c13');
       return btn;
     };
 
@@ -14392,12 +13836,12 @@ class AttachModal extends Modal {
     // Lets the user choose how much of each file to send to the AI.
     // The file name is always included regardless of the choice.
     const scopeRow = contentEl.createDiv({ cls: 'ai-attach-scope-row' });
-    scopeRow.addClass('aip-s3d87f904');
+    aipClass(scopeRow, 'aip-s3d87f904');
     aipSet(scopeRow, 'display', 'flex');
 
     const scopeLabel = scopeRow.createEl('span');
     scopeLabel.textContent      = 'Content scope:';
-    scopeLabel.addClass('aip-seecd5709');
+    aipClass(scopeLabel, 'aip-seecd5709');
 
     const scopeOptions = [
       { value: 'full',     label: 'Full (body + metadata)' },
@@ -14406,7 +13850,7 @@ class AttachModal extends Modal {
     ];
 
     const scopeBtnGroup = scopeRow.createDiv({ cls: 'ai-attach-scope-group' });
-    scopeBtnGroup.addClass('aip-s4e78c5f9');
+    aipClass(scopeBtnGroup, 'aip-s4e78c5f9');
 
     const applyScopeBtnStyles = () => {
       scopeBtnGroup.querySelectorAll('.ai-scope-btn').forEach(b => {
@@ -14421,7 +13865,7 @@ class AttachModal extends Modal {
       const btn = scopeBtnGroup.createEl('button', { cls: 'ai-scope-btn' });
       btn.textContent       = label;
       btn.dataset.scope     = value;
-      btn.addClass('aip-sef44fdd9');
+      aipClass(btn, 'aip-sef44fdd9');
       btn.title             = value === 'full'
         ? 'Send file body and frontmatter metadata to the AI (file name always included)'
         : value === 'body'
@@ -14449,15 +13893,15 @@ class AttachModal extends Modal {
       type: 'text',
       placeholder: '🔍 Search...'
     });
-    searchInput.addClass('aip-s45d9a5d8');
+    aipClass(searchInput, 'aip-s45d9a5d8');
 
     // ── List container (files/folders) ────────────────────────────────────
     const container = contentEl.createDiv({ cls: 'ai-file-list-container' });
-    container.addClass('aip-seac6c7e0');
+    aipClass(container, 'aip-seac6c7e0');
 
     // ── Images panel (hidden unless Images tab is active) ─────────────────
     const imagesPanel = contentEl.createDiv({ cls: 'ai-images-panel' });
-    imagesPanel.addClass('aip-s95d2a56f');
+    aipClass(imagesPanel, 'aip-s95d2a56f');
     aipSet(imagesPanel, 'display', 'none');
 
     // Image extensions considered as vault images
@@ -14514,19 +13958,19 @@ class AttachModal extends Modal {
         empty.textContent   = allVaultImages.length === 0
           ? 'No image files found in your vault.'
           : 'No images match your search.';
-        empty.addClass('aip-s234ef9df');
+        aipClass(empty, 'aip-s234ef9df');
         return;
       }
 
       // Scrollable list of vault images
       const listWrap = container.createDiv({ cls: 'ai-vault-img-list' });
-      listWrap.addClass('aip-s30d3bce4');
+      aipClass(listWrap, 'aip-s30d3bce4');
 
       filtered.forEach(tfile => {
         const alreadyAdded = !!this.selectedImages.find(i => i.name === tfile.name);
 
         const row = listWrap.createDiv({ cls: 'ai-vault-img-row' });
-        row.addClass('aip-s62fd8c88');
+        aipClass(row, 'aip-s62fd8c88');
         aipSet(row, 'cursor', alreadyAdded ? 'default' : 'pointer');
         aipSet(row, 'background', alreadyAdded ? 'rgba(var(--interactive-accent-rgb),0.10)' : 'transparent');
         aipSet(row, 'opacity', alreadyAdded ? '0.6' : '1');
@@ -14539,29 +13983,29 @@ class AttachModal extends Modal {
         // Thumbnail preview using vault resource path
         const previewImg = row.createEl('img');
         previewImg.src             = this.app.vault.getResourcePath(tfile);
-        previewImg.addClass('aip-s1915e455');
+        aipClass(previewImg, 'aip-s1915e455');
 
         // File info column
         const infoCol = row.createDiv();
-        infoCol.addClass('aip-sddfb4a8a');
+        aipClass(infoCol, 'aip-sddfb4a8a');
 
         const nameSpan = infoCol.createEl('div');
         nameSpan.textContent      = tfile.name;
-        nameSpan.addClass('aip-sa3ce1fdf');
+        aipClass(nameSpan, 'aip-sa3ce1fdf');
 
         const pathSpan = infoCol.createEl('div');
         pathSpan.textContent    = tfile.parent?.path || '/';
-        pathSpan.addClass('aip-sbcb29e65');
+        aipClass(pathSpan, 'aip-sbcb29e65');
 
         // Add button or ✓ badge
         if (alreadyAdded) {
           const badge = row.createEl('span');
           badge.textContent      = '✓ Added';
-          badge.addClass('aip-sd31629f');
+          aipClass(badge, 'aip-sd31629f');
         } else {
           const addBtn = row.createEl('button');
           addBtn.textContent         = '+ Add';
-          addBtn.addClass('aip-s3453d052');
+          aipClass(addBtn, 'aip-s3453d052');
 
           const doAdd = (e) => {
             e.stopPropagation();
@@ -14578,24 +14022,24 @@ class AttachModal extends Modal {
 
       // ── Drop zone (device files) ─────────────────────────────────────────
       const dropZone = imagesPanel.createDiv({ cls: 'ai-img-dropzone' });
-      dropZone.addClass('aip-s1670c5c1');
+      aipClass(dropZone, 'aip-s1670c5c1');
       aipSet(dropZone, 'background', 'rgba(var(--interactive-accent-rgb),0.05)');
 
       const dzIcon = dropZone.createDiv();
       setIcon(dzIcon, 'image-plus');
-      dzIcon.addClass('aip-s71404bbb');
+      aipClass(dzIcon, 'aip-s71404bbb');
 
       const dzLabel = dropZone.createEl('p');
-      dzLabel.addClass('aip-se23b5555');
+      aipClass(dzLabel, 'aip-se23b5555');
       dzLabel.textContent      = 'Click or drop images from your device';
 
       const dzSub = dropZone.createEl('p');
-      dzSub.addClass('aip-s94c0dd22');
+      aipClass(dzSub, 'aip-s94c0dd22');
       dzSub.textContent     = 'PNG, JPG, GIF, WebP — multiple allowed';
 
       // Hidden file input
       const fileInput = dropZone.createEl('input', { type: 'file' });
-      fileInput.addClass('aip-s12a59c06');
+      aipClass(fileInput, 'aip-s12a59c06');
       fileInput.accept        = 'image/png,image/jpeg,image/gif,image/webp';
       fileInput.multiple      = true;
 
@@ -14631,26 +14075,26 @@ class AttachModal extends Modal {
 
       // ── Vault image picker ───────────────────────────────────────────────
       const vaultSection = imagesPanel.createDiv({ cls: 'ai-vault-img-section' });
-      vaultSection.addClass('aip-sd02f232d');
+      aipClass(vaultSection, 'aip-sd02f232d');
 
       // Section header row
       const vaultHeader = vaultSection.createDiv();
-      vaultHeader.addClass('aip-s467f2841');
+      aipClass(vaultHeader, 'aip-s467f2841');
 
       const vaultHeaderIcon = vaultHeader.createSpan();
       setIcon(vaultHeaderIcon, 'vault');
-      vaultHeaderIcon.addClass('aip-s49ce525c');
+      aipClass(vaultHeaderIcon, 'aip-s49ce525c');
 
       const vaultHeaderLabel = vaultHeader.createEl('span');
       vaultHeaderLabel.textContent  = 'From your vault';
-      vaultHeaderLabel.addClass('aip-s3d12bfca');
+      aipClass(vaultHeaderLabel, 'aip-s3d12bfca');
 
       // Search box — wired to renderVaultList only (not the full panel)
       // so the input element is never destroyed while the user is typing,
       // preventing mobile keyboards from dismissing on every keystroke.
       const vaultSearch = vaultHeader.createEl('input', { type: 'text', placeholder: '🔍 Search images…' });
       vaultSearch.value            = vaultSearchTerm;
-      vaultSearch.addClass('aip-s1e4fcc02');
+      aipClass(vaultSearch, 'aip-s1e4fcc02');
 
       // Persistent container for the filtered list — only this div is cleared
       // and rebuilt on each keystroke, not the whole panel.
@@ -14668,27 +14112,27 @@ class AttachModal extends Modal {
       if (this.selectedImages.length > 0) {
         const gridLabel = imagesPanel.createEl('div');
         gridLabel.textContent      = `Selected (${this.selectedImages.length})`;
-        gridLabel.addClass('aip-s6ea441bb');
+        aipClass(gridLabel, 'aip-s6ea441bb');
 
         const grid = imagesPanel.createDiv({ cls: 'ai-img-grid' });
-        grid.addClass('aip-s2cba37a1');
+        aipClass(grid, 'aip-s2cba37a1');
 
         this.selectedImages.forEach((img, idx) => {
           const cell = grid.createDiv({ cls: 'ai-img-cell' });
-          cell.addClass('aip-s73fd618');
+          aipClass(cell, 'aip-s73fd618');
 
           const thumb = cell.createEl('img');
           thumb.src              = img.dataUrl;
-          thumb.addClass('aip-sf15eee40');
+          aipClass(thumb, 'aip-sf15eee40');
 
           const nameEl = cell.createEl('p');
           nameEl.textContent        = img.name;
-          nameEl.addClass('aip-s485fc97a');
+          aipClass(nameEl, 'aip-s485fc97a');
 
           // Remove button
           const rm = cell.createEl('button');
           rm.textContent          = '✕';
-          rm.addClass('aip-sd4356df');
+          aipClass(rm, 'aip-sd4356df');
           rm.addEventListener('click', (e) => {
             e.stopPropagation();
             this.selectedImages.splice(idx, 1);
@@ -14700,19 +14144,19 @@ class AttachModal extends Modal {
 
     // ── Button row ────────────────────────────────────────────────────────
     const buttonRow = contentEl.createDiv({ cls: 'ai-attach-btn-row' });
-    buttonRow.addClass('aip-sef55362d');
+    aipClass(buttonRow, 'aip-sef55362d');
 
     const sendSel = buttonRow.createEl('button', {
       text: '📎 Attach Selected',
       cls: 'ai-attach-send-btn'
     });
-    sendSel.addClass('aip-s6c752104');
+    aipClass(sendSel, 'aip-s6c752104');
 
     const cancel = buttonRow.createEl('button', {
       text: 'Cancel',
       cls: 'ai-attach-cancel-btn'
     });
-    cancel.addClass('aip-s465a5be');
+    aipClass(cancel, 'aip-s465a5be');
 
     // ── Helpers ───────────────────────────────────────────────────────────
 
@@ -14737,13 +14181,13 @@ class AttachModal extends Modal {
     const renderFileRow = (f) => {
       const isActive = this.activeFilePath && f.path === this.activeFilePath;
       const row = container.createDiv({ cls: 'ai-file-row' });
-      row.addClass('aip-s738981aa');
+      aipClass(row, 'aip-s738981aa');
 
       const cbWrap = row.createDiv({ cls: 'ai-checkbox-container' });
-      cbWrap.addClass('aip-sc64cbc5e');
+      aipClass(cbWrap, 'aip-sc64cbc5e');
 
       const cb = cbWrap.createEl('input', { type: 'checkbox', cls: 'ai-file-checkbox' });
-      cb.addClass('aip-sdd49706');
+      aipClass(cb, 'aip-sdd49706');
       cb.checked = this.selected.has(f.path);
 
       cb.addEventListener('change', (e) => {
@@ -14752,23 +14196,23 @@ class AttachModal extends Modal {
       });
 
       const info     = row.createDiv({ cls: 'ai-file-info' });
-      info.addClass('aip-sddfb4a8a');
+      aipClass(info, 'aip-sddfb4a8a');
 
       const nameRow = info.createDiv();
-      nameRow.addClass('aip-scace22ad');
+      aipClass(nameRow, 'aip-scace22ad');
 
       const nameEl = nameRow.createEl('div', { text: f.basename, cls: 'ai-file-name' });
-      nameEl.addClass('aip-sf457d4c4');
+      aipClass(nameEl, 'aip-sf457d4c4');
       aipSet(nameEl, 'color', isActive ? 'var(--text-accent)' : 'var(--text-normal)');
 
       if (isActive) {
         const badge = nameRow.createEl('span', { text: 'opened' });
-        badge.addClass('aip-s16b5b9b8');
+        aipClass(badge, 'aip-s16b5b9b8');
         aipSet(badge, 'color', 'var(--text-muted)');
       }
 
       const pathEl = info.createEl('div', { text: f.path, cls: 'ai-file-path' });
-      pathEl.addClass('aip-s3811f9c8');
+      aipClass(pathEl, 'aip-s3811f9c8');
 
       row.addEventListener('click', (e) => {
         if (e.target.type !== 'checkbox') {
@@ -14783,13 +14227,13 @@ class AttachModal extends Modal {
       const filesInside = getFilesInFolder(folder.path);
 
       const row = container.createDiv({ cls: 'ai-folder-row' });
-      row.addClass('aip-s738981aa');
+      aipClass(row, 'aip-s738981aa');
 
       const cbWrap = row.createDiv({ cls: 'ai-checkbox-container' });
-      cbWrap.addClass('aip-sc64cbc5e');
+      aipClass(cbWrap, 'aip-sc64cbc5e');
 
       const cb = cbWrap.createEl('input', { type: 'checkbox', cls: 'ai-folder-checkbox' });
-      cb.addClass('aip-sdd49706');
+      aipClass(cb, 'aip-sdd49706');
       cb.checked = this.selectedFolders.has(folder.path);
 
       cb.addEventListener('change', (e) => {
@@ -14800,19 +14244,19 @@ class AttachModal extends Modal {
       });
 
       const info     = row.createDiv({ cls: 'ai-folder-info' });
-      info.addClass('aip-sddfb4a8a');
+      aipClass(info, 'aip-sddfb4a8a');
 
       const nameEl = info.createEl('div', {
         text: `📁 ${folder.name || folder.path}`,
         cls: 'ai-folder-name'
       });
-      nameEl.addClass('aip-sdfd7379c');
+      aipClass(nameEl, 'aip-sdfd7379c');
 
       const metaEl = info.createEl('div', {
         text: `${folder.path}  ·  ${filesInside.length} markdown file${filesInside.length !== 1 ? 's' : ''}`,
         cls: 'ai-folder-meta'
       });
-      metaEl.addClass('aip-s3811f9c8');
+      aipClass(metaEl, 'aip-s3811f9c8');
 
       row.addEventListener('click', (e) => {
         if (e.target.type !== 'checkbox') {
@@ -14849,7 +14293,7 @@ class AttachModal extends Modal {
             cls: 'ai-empty-files',
             text: term ? 'No files match your search' : 'No markdown files found'
           });
-          empty.addClass('aip-sffc751b2');
+          aipClass(empty, 'aip-sffc751b2');
           return;
         }
 
@@ -14867,7 +14311,7 @@ class AttachModal extends Modal {
             cls: 'ai-empty-folders',
             text: term ? 'No folders match your search' : 'No folders found'
           });
-          empty.addClass('aip-sffc751b2');
+          aipClass(empty, 'aip-sffc751b2');
           return;
         }
 
@@ -15114,7 +14558,7 @@ class InNoteAIInteractions {
         cls: 'ai-floating-btn',
         attr: { title: btn.title }
       });
-      button.addClass('aip-sdc325746');
+      aipClass(button, 'aip-sdc325746');
       aipSet(button, 'background', 'var(--interactive-accent)');
       
       button.addEventListener('mouseenter', () => {
@@ -15741,7 +15185,7 @@ class ChatView extends ItemView {
     aipSet(this.containerEl, 'boxSizing', 'border-box');
 
     const topBar = this.containerEl.createDiv({ cls: 'ai-top-bar' });
-    topBar.addClass('aip-s71f001af');
+    aipClass(topBar, 'aip-s71f001af');
 
     // Header buttons
     this.shortcutsBtn = topBar.createEl('button', {
@@ -15788,22 +15232,22 @@ class ChatView extends ItemView {
     this.tokenCounter = topBar.createDiv({ 
       cls: 'ai-token-counter'
     });
-    this.tokenCounter.addClass('aip-se1f2d8ea');
+    aipClass(this.tokenCounter, 'aip-se1f2d8ea');
     aipSet(this.tokenCounter, 'background', 'transparent');
     aipSet(this.tokenCounter, 'color', 'var(--text-muted)');
     aipSet(this.tokenCounter, 'display', 'flex');
     
     const tokenIcon = this.tokenCounter.createSpan();
     setIcon(tokenIcon, 'binary');
-    tokenIcon.addClass('aip-sbe47ec81');
+    aipClass(tokenIcon, 'aip-sbe47ec81');
     
     const tokenText = this.tokenCounter.createSpan();
     tokenText.textContent = `0/${this.plugin.settings.max_tokens || 2048}`;
-    tokenText.addClass('aip-sc3e5955e');
+    aipClass(tokenText, 'aip-sc3e5955e');
     this.updateTokenCounterVisibility();
 
     const spacer = topBar.createDiv({ cls: 'ai-top-spacer' });
-    spacer.addClass('aip-s2b6a960');
+    aipClass(spacer, 'aip-s2b6a960');
 
     this.menuBtn = topBar.createEl('button', {
       cls: 'ai-menu-btn'
@@ -15874,7 +15318,7 @@ class ChatView extends ItemView {
   // Method to create chat area
   async createChatArea() {
     this.chatEl = this.containerEl.createDiv({ cls: 'ai-chat' });
-    this.chatEl.addClass('aip-sa8c77c62');
+    aipClass(this.chatEl, 'aip-sa8c77c62');
 
     // MarkdownRenderer.render() turns [[wikilinks]] into <a class="internal-link">
     // anchors, but doesn't wire up click-to-open behavior on its own — without
@@ -15904,7 +15348,7 @@ class ChatView extends ItemView {
     const inputPosition = this.plugin.settings.inputPosition || 'bottom';
 
     const inputWrap = this.containerEl.createDiv({ cls: 'ai-input-wrap' });
-    inputWrap.addClass('aip-sf3c1aa3c');
+    aipClass(inputWrap, 'aip-sf3c1aa3c');
 
     // ── Pending-attachment preview bar ────────────────────────────────────
     // Lives OUTSIDE inputWrap so it cannot affect the height of the
@@ -15917,10 +15361,10 @@ class ChatView extends ItemView {
     //   input=top    → bar inserted AFTER  inputWrap (below the compose box)
     // Either way it's a sibling of inputWrap, not a child.
     this.attachPreviewBar = this.containerEl.createDiv({ cls: 'ai-attach-preview-bar' });
-    this.attachPreviewBar.addClass('aip-sf1a29ba9');
+    aipClass(this.attachPreviewBar, 'aip-sf1a29ba9');
     aipSet(this.attachPreviewBar, 'display', 'none'); // flex when populated
     
-    this.attachPreviewBar.addClass('aip-sef65192d');
+    aipClass(this.attachPreviewBar, 'aip-sef65192d');
     // Thin separator line — direction depends on position
     if (inputPosition === 'bottom') {
       aipSet(this.attachPreviewBar, 'position', 'absolute');
@@ -15936,11 +15380,11 @@ class ChatView extends ItemView {
     // floating EditMessageModal) — lets the user cancel back to a normal
     // new-message compose state.
     this.editingBanner = inputWrap.createDiv({ cls: 'ai-editing-banner' });
-    this.editingBanner.addClass('aip-sc86457b7');
+    aipClass(this.editingBanner, 'aip-sc86457b7');
     aipSet(this.editingBanner, 'display', 'none');
     
     const editingCancelBtn = this.editingBanner.createEl('button', { text: '×' });
-    editingCancelBtn.addClass('aip-s386e29b0');
+    aipClass(editingCancelBtn, 'aip-s386e29b0');
     editingCancelBtn.addEventListener('click', (e) => {
       e.preventDefault();
       this._cancelEditMessage();
@@ -15953,7 +15397,7 @@ class ChatView extends ItemView {
         rows: '2'
       }
     });
-    this.inputEl.addClass('aip-se812be00');
+    aipClass(this.inputEl, 'aip-se812be00');
     enableSmartInputDirection(this.inputEl);   // Arabic/Hebrew type right-to-left; mixed text lays out correctly
     this._installPasteAndDrop();
 
@@ -15962,7 +15406,7 @@ class ChatView extends ItemView {
     });
     this.attachBtn.createSpan({ text: '+', attr: { style: 'display:flex;align-items:center;justify-content:center;line-height:1;pointer-events:none;padding-top:5px;font-size:1.1em;' } });
     this.styleFloatingButton(this.attachBtn);
-    this.attachBtn.addClass('aip-s15befd9a');
+    aipClass(this.attachBtn, 'aip-s15befd9a');
     this.attachBtn.title = 'Attach files or folders';
 
     // ── Edit-Files toggle button ─────────────────────────────────────────
@@ -15973,7 +15417,7 @@ class ChatView extends ItemView {
       cls: 'ai-edit-mode-btn floating-btn'
     });
     this.styleFloatingButton(this.editModeBtn);
-    this.editModeBtn.addClass('aip-sc74cf401');
+    aipClass(this.editModeBtn, 'aip-sc74cf401');
     aipSet(this.editModeBtn, 'background', 'var(--background-secondary)');
     this.editModeBtn.style.border = '1px solid var(--background-modifier-border)';
     aipSet(this.editModeBtn, 'color', 'var(--text-muted)');
@@ -15991,22 +15435,22 @@ class ChatView extends ItemView {
         // Static paperclip label — plain text, no colour
         const label = this.attachPreviewBar.createEl('span');
         label.textContent      = '📎';
-        label.addClass('aip-sd73a50f7');
+        aipClass(label, 'aip-sd73a50f7');
 
         // One pill per attachment — plain border, no background fill
         pending.forEach((att, idx) => {
           const pill = this.attachPreviewBar.createDiv();
-          pill.addClass('aip-s1af318ff');
+          aipClass(pill, 'aip-s1af318ff');
           pill.title               = att.name || 'file';
 
           const nameSpan = pill.createEl('span');
           nameSpan.textContent      = att.name || 'file';
-          nameSpan.addClass('aip-sfd01640c');
+          aipClass(nameSpan, 'aip-sfd01640c');
 
           const xBtn = pill.createEl('button');
           xBtn.textContent             = '×';
           xBtn.title                   = 'Remove';
-          xBtn.addClass('aip-s1d162cc2');
+          aipClass(xBtn, 'aip-s1d162cc2');
           aipSet(xBtn, 'color', 'var(--text-muted)');
           xBtn.addEventListener('mouseenter', () => { aipSet(xBtn, 'color', 'var(--text-normal)'); });
           xBtn.addEventListener('mouseleave', () => { aipSet(xBtn, 'color', 'var(--text-muted)'); });
@@ -16069,7 +15513,7 @@ class ChatView extends ItemView {
     });
     this.sendBtn.createSpan({ text: '➤', attr: { style: 'display:flex;align-items:center;justify-content:center;line-height:1;pointer-events:none;padding-top:5px;' } });
     this.styleFloatingButton(this.sendBtn);
-    this.sendBtn.addClass('aip-s91ab0933');
+    aipClass(this.sendBtn, 'aip-s91ab0933');
     this.sendBtn.title = 'Send';
 
     this.sendBtn.addEventListener('click', (e) => {
@@ -16282,11 +15726,11 @@ class ChatView extends ItemView {
     // Create or update naming indicator in the top bar
     if (!this.namingIndicator) {
       this.namingIndicator = this.containerEl.createDiv({ cls: 'ai-naming-indicator' });
-      this.namingIndicator.addClass('aip-s52da5b7f');
+      aipClass(this.namingIndicator, 'aip-s52da5b7f');
       
       const iconSpan = this.namingIndicator.createSpan();
       setIcon(iconSpan, 'loader');
-      iconSpan.addClass('aip-s853caecb');
+      aipClass(iconSpan, 'aip-s853caecb');
       
       const textSpan = this.namingIndicator.createSpan();
       textSpan.innerHTML = 'Naming conversation' + threeDots();
@@ -16359,13 +15803,13 @@ class ChatView extends ItemView {
 
     // ── Header row ───────────────────────────────────────────────────────
     const header = panel.createDiv({ cls: 'ai-conv-panel-header' });
-    header.addClass('aip-s96c91399');
+    aipClass(header, 'aip-s96c91399');
 
     const title = header.createEl('span', { text: 'Conversations' });
-    title.addClass('aip-se117d942');
+    aipClass(title, 'aip-se117d942');
 
     const newBtn = header.createEl('button');
-    newBtn.addClass('aip-s47384bc8');
+    aipClass(newBtn, 'aip-s47384bc8');
     newBtn.title = 'New conversation';
     setIcon(newBtn, 'plus');
     newBtn.addEventListener('click', () => {
@@ -16375,7 +15819,7 @@ class ChatView extends ItemView {
 
     // ── Session rows ─────────────────────────────────────────────────────
     const list = panel.createDiv({ cls: 'ai-conv-panel-list' });
-    list.addClass('aip-s7690d2a6');
+    aipClass(list, 'aip-s7690d2a6');
 
     this._renderPanelRows(list);
     return panel;
@@ -16397,7 +15841,7 @@ class ChatView extends ItemView {
 
     if (!sessions.length) {
       const empty = list.createEl('div', { text: 'No conversations yet' });
-      empty.addClass('aip-se7ce82be');
+      aipClass(empty, 'aip-se7ce82be');
       return;
     }
 
@@ -16405,7 +15849,7 @@ class ChatView extends ItemView {
       const isActive = this.plugin._sessionManager.activeId === session.id;
 
       const row = list.createDiv({ cls: 'ai-conv-panel-row' + (isActive ? ' active' : '') });
-      row.addClass('aip-sfbd726b0');
+      aipClass(row, 'aip-sfbd726b0');
       aipSet(row, 'borderRadius', '6px');
       aipSet(row, 'background', isActive
         ? 'rgba(var(--interactive-accent-rgb), 0.12)'
@@ -16413,7 +15857,7 @@ class ChatView extends ItemView {
       row.style.border = isActive
         ? '1px solid var(--interactive-accent)'
         : '1px solid transparent';
-      row.addClass('aip-sb89830a6');
+      aipClass(row, 'aip-sb89830a6');
       row.addEventListener('mouseenter', () => {
         if (!isActive) aipSet(row, 'background', 'var(--background-secondary)');
       });
@@ -16423,7 +15867,7 @@ class ChatView extends ItemView {
 
       // ── Three-dots button ──────────────────────────────────────────────
       const dotsBtn = row.createEl('button', { cls: 'ai-conv-dots' });
-      dotsBtn.addClass('aip-s5602c4c6');
+      aipClass(dotsBtn, 'aip-s5602c4c6');
       aipSet(dotsBtn, 'opacity', '0');
       dotsBtn.title = 'Options';
       setIcon(dotsBtn, 'more-vertical');
@@ -16438,14 +15882,14 @@ class ChatView extends ItemView {
       // ── Session name label ─────────────────────────────────────────────
       const nameEl = row.createEl('span');
       nameEl.textContent = session.name;
-      nameEl.addClass('aip-s49508e05');
+      aipClass(nameEl, 'aip-s49508e05');
       aipSet(nameEl, 'fontWeight', isActive ? '600' : '400');
       aipSet(nameEl, 'color', isActive ? 'var(--text-normal)' : 'var(--text-muted)');
 
       // ── Message count badge ───────────────────────────────────────────
       const badge = row.createEl('span');
       badge.textContent = session.messages.length;
-      badge.addClass('aip-s4e639e36');
+      aipClass(badge, 'aip-s4e639e36');
 
       // ── Activate on row click ──────────────────────────────────────────
       row.addEventListener('click', (e) => {
@@ -16478,7 +15922,7 @@ class ChatView extends ItemView {
 
     const makeItem = (icon, label, danger, onClick) => {
       const item = menu.createDiv({ cls: 'ai-conv-ctx-item' });
-      item.addClass('aip-sfe0f0db2');
+      aipClass(item, 'aip-sfe0f0db2');
       aipSet(item, 'color', danger ? 'var(--text-error)' : 'var(--text-normal)');
       item.addEventListener('mouseenter', () => {
         aipSet(item, 'background', danger
@@ -16488,7 +15932,7 @@ class ChatView extends ItemView {
       item.addEventListener('mouseleave', () => { aipSet(item, 'background', 'transparent'); });
       const ico = item.createSpan();
       setIcon(ico, icon);
-      ico.addClass('aip-sbe47ec81');
+      aipClass(ico, 'aip-sbe47ec81');
       item.createSpan({ text: label });
       item.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -16557,10 +16001,10 @@ class ChatView extends ItemView {
       // Interactive notification with an "Open Note" button
       const frag = document.createDocumentFragment();
       const container = frag.createDiv();
-      container.addClass('aip-sdc7a3353');
+      aipClass(container, 'aip-sdc7a3353');
       container.createSpan({ text: `✓ Saved: ${file.name}` });
       const btn = container.createEl('button', { text: 'Open Note', cls: 'mod-cta' });
-      btn.addClass('aip-s62a43c2a');
+      aipClass(btn, 'aip-s62a43c2a');
       btn.addEventListener('click', () => this.plugin.app.workspace.getLeaf(true).openFile(file));
       new Notice(frag, 15000);
     } catch (error) {
@@ -16571,7 +16015,7 @@ class ChatView extends ItemView {
 
     // Separator
     const sep = menu.createDiv();
-    sep.addClass('aip-sc6522131');
+    aipClass(sep, 'aip-sc6522131');
 
     // Delete
     makeItem('trash-2', 'Delete', true, () => {
@@ -16629,7 +16073,7 @@ class ChatView extends ItemView {
       const frag = document.createDocumentFragment();
       frag.createSpan({ text: `✓ Saved: ${file.name} ` });
       const btn = frag.createEl('button', { text: 'Open Note', cls: 'mod-cta' });
-      btn.addClass('aip-sa7a17712');
+      aipClass(btn, 'aip-sa7a17712');
       btn.addEventListener('click', () => this.app.workspace.getLeaf(true).openFile(file));
       new Notice(frag, 10000);
     } catch (error) {
@@ -16668,13 +16112,13 @@ class ChatView extends ItemView {
     aipSet(menu, 'backdropFilter', 'blur(10px)');
     
     const allShortcuts = [
-      { key: 'New Conversation',    visKey: 'newConversation',    shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.newConversation) || 'Not set',  action: () => this.createNewConversation() },
-      { key: 'Rename Conversation', visKey: 'renameConversation', shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.renameConversation) || 'Not set', action: () => this.renameCurrentConversation() },
-      { key: 'Save Conversation',   visKey: 'saveConversation',   shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.saveConversation) || 'Not set', action: () => this.saveCurrentConversation() },
-      { key: 'Open Chat Page',      visKey: 'openChatPage',       shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.openChatPage) || 'Not set', action: () => this.plugin.openChatPage() },
-      { key: 'Settings',            visKey: 'settings',           shortcut: 'Menu only',                                                action: () => { new SettingsModal(this.app, this.plugin).open(); } },
-      { key: 'Ask Selection',       visKey: 'askSelection',       shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.askSelection) || 'Not set', action: () => { new Notice('Use this shortcut in the editor with text selected'); } },
-      { key: 'Edit Selection',      visKey: 'editSelection',      shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.editSelection) || 'Not set', action: () => { new Notice('Use this shortcut in the editor with text selected'); } }
+      { key: 'New Conversation',    visKey: 'newConversation',    shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.newConversation) || '',  action: () => this.createNewConversation() },
+      { key: 'Rename Conversation', visKey: 'renameConversation', shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.renameConversation) || '', action: () => this.renameCurrentConversation() },
+      { key: 'Save Conversation',   visKey: 'saveConversation',   shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.saveConversation) || '', action: () => this.saveCurrentConversation() },
+      { key: 'Open Chat Page',      visKey: 'openChatPage',       shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.openChatPage) || '', action: () => this.plugin.openChatPage() },
+      { key: 'Settings',            visKey: 'settings',           shortcut: '',                                                action: () => { new SettingsModal(this.app, this.plugin).open(); } },
+      { key: 'Ask Selection',       visKey: 'askSelection',       shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.askSelection) || '', action: () => { new Notice('Use this shortcut in the editor with text selected'); } },
+      { key: 'Edit Selection',      visKey: 'editSelection',      shortcut: this.plugin.commandHotkeyLabel(SHORTCUT_COMMANDS.editSelection) || '', action: () => { new Notice('Use this shortcut in the editor with text selected'); } }
     ];
 
     const vis = this.plugin.settings.shortcutsVisible ?? {};
@@ -16709,7 +16153,7 @@ class ChatView extends ItemView {
       shortcutSpan.textContent = item.shortcut;
       
       menuItem.appendChild(keySpan);
-      menuItem.appendChild(shortcutSpan);
+      if (item.shortcut) menuItem.appendChild(shortcutSpan);
       
       menuItem.addEventListener('click', () => {
         item.action();
@@ -16853,7 +16297,7 @@ class ChatView extends ItemView {
       this.tokenCounter.empty();
       const tokenIcon = this.tokenCounter.createSpan();
       setIcon(tokenIcon, 'binary');
-      tokenIcon.addClass('aip-sbe47ec81');
+      aipClass(tokenIcon, 'aip-sbe47ec81');
 
       const tokenText = this.tokenCounter.createSpan();
 
@@ -17160,12 +16604,12 @@ class ChatView extends ItemView {
 
     const makeItem = (icon, label, onClick) => {
       const item = menu.createDiv({ cls: 'ai-msg-ctx-item' });
-      item.addClass('aip-s65153c25');
+      aipClass(item, 'aip-s65153c25');
       item.addEventListener('mouseenter', () => { aipSet(item, 'background', 'var(--background-secondary)'); });
       item.addEventListener('mouseleave', () => { aipSet(item, 'background', 'transparent'); });
       const ico = item.createSpan();
       setIcon(ico, icon);
-      ico.addClass('aip-sbe47ec81');
+      aipClass(ico, 'aip-sbe47ec81');
       item.createSpan({ text: label });
       item.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -17677,7 +17121,7 @@ class ChatView extends ItemView {
     aipSet(msgContainer, 'alignSelf', 'flex-end');
 
     const streamingMsg = msgContainer.createDiv({ cls: 'ai-msg assistant' });
-    streamingMsg.addClass('aip-sa4d9d459');
+    aipClass(streamingMsg, 'aip-sa4d9d459');
     streamingMsg.textContent = '';
     this._applyTextDirection(streamingMsg, '');
 
@@ -17836,11 +17280,6 @@ class ChatView extends ItemView {
     // Pages the answer is based on (from the provider's search or the search tools), shown as links under it
     const taskSources = new Map();
     const addSources = (list) => (list || []).forEach(x => {
-      if (x && x.kind === 'note' && x.path) {      // a note the answer is based on (from search_notes)
-        const k = `note:${x.path}#${x.heading || ''}`;
-        if (!taskSources.has(k) && taskSources.size < WEB_SOURCES_MAX * 2) taskSources.set(k, { kind: 'note', n: x.n, path: x.path, title: String(x.title || x.path), heading: x.heading || '', snippet: String(x.snippet || '').slice(0, 240), rel: x.rel });
-        return;
-      }
       const u = safeHttpUrl(x && x.url);
       if (u && !taskSources.has(u) && taskSources.size < WEB_SOURCES_MAX) taskSources.set(u, { url: u, title: String((x && x.title) || '').trim() });
     });
@@ -18185,7 +17624,7 @@ class ChatView extends ItemView {
       new Notice(errorMessage);
 
       const resendBtn = msgContainer.createEl('button', { cls: 'ai-resend-btn' });
-      resendBtn.addClass('aip-s866345a6');
+      aipClass(resendBtn, 'aip-s866345a6');
       const rsIcon = resendBtn.createSpan();
       setIcon(rsIcon, 'refresh-cw');
       resendBtn.createSpan().textContent = 'Resend';
@@ -18222,11 +17661,11 @@ class ChatView extends ItemView {
 
   _appendBubble(role, text, attachments = [], index = -1) {
     const msgContainer = this.chatEl.createDiv({ cls: `ai-msg-container ${role}` });
-    msgContainer.addClass('aip-sc64773a0');
+    aipClass(msgContainer, 'aip-sc64773a0');
     aipSet(msgContainer, 'alignSelf', role === 'user' ? 'flex-start' : 'flex-end');
     
     const bubble = msgContainer.createDiv({ cls: `ai-msg ${role}` });
-    bubble.addClass('aip-s31a91ec5');
+    aipClass(bubble, 'aip-s31a91ec5');
     aipSet(bubble, 'borderRadius', role === 'user' ? '12px 12px 4px 12px' : '12px 12px 12px 4px');
     // Assistant text remains normally selectable. User bubbles are handled
     // differently: ordinary click-drag selection is turned off for them
@@ -18271,7 +17710,7 @@ class ChatView extends ItemView {
         const textWrap = bubble.createEl('div', { cls: 'ai-msg-text-wrap' });
         textWrap.textContent = collapsedText;
         // Single-block in collapsed state: normal wrapping, no pre-wrap
-        textWrap.addClass('aip-sd7d54a50');
+        aipClass(textWrap, 'aip-sd7d54a50');
         aipSet(textWrap, 'whiteSpace', 'normal');
 
         // ── Gradient fade — anchored to trailing end of the last visible line.
@@ -18355,16 +17794,16 @@ class ChatView extends ItemView {
       // pre-send preview bar.  No image thumbnails; filenames only for both
       // images and documents so the layout is compact and consistent.
       const attachmentsContainer = msgContainer.createDiv({ cls: 'ai-attachments-container' });
-      attachmentsContainer.addClass('aip-s8a25c591');
+      aipClass(attachmentsContainer, 'aip-s8a25c591');
 
       // Static paperclip label
       const label = attachmentsContainer.createEl('span');
       label.textContent       = '📎';
-      label.addClass('aip-sde92e80d');
+      aipClass(label, 'aip-sde92e80d');
 
       attachments.forEach(attachment => {
         const pill = attachmentsContainer.createDiv({ cls: 'ai-attachment' });
-        pill.addClass('aip-sc4c2d0bc');
+        aipClass(pill, 'aip-sc4c2d0bc');
         pill.title               = attachment.name || 'file';
         pill.textContent         = attachment.name || 'file';
       });
@@ -18393,7 +17832,7 @@ class ChatView extends ItemView {
     if (!session || sm.summaryCutoff(session) !== index) return;
 
     const row = container.createDiv({ cls: 'ai-summary-marker' });
-    row.addClass('aip-s44e7e106');
+    aipClass(row, 'aip-s44e7e106');
     row.createSpan({ text: 'Messages above are summarized for the AI.' });
     const link = (text, onClick) => {
       const b = row.createEl('button', { text, attr: { type: 'button' } });
@@ -18453,15 +17892,13 @@ class ChatView extends ItemView {
     if (note) this.plugin.promptAssembler.addTaskLayer(messages, note);
   }
 
-  /** "Sources" under an answer: the notes it is based on (numbered, collapsible) and links to web pages it used. */
+  /** "Sources" under an answer: links to the web pages it used. */
   _renderSources(container, sources) {
     const all = (sources || []).filter(Boolean);
-    const notes = all.filter(x => x.kind === 'note' && x.path).sort((p, q) => (p.n || 0) - (q.n || 0));
-    if (notes.length) this._renderNoteSources(container, notes);
-    const list = all.filter(x => x.kind !== 'note').map(x => ({ url: safeHttpUrl(x && x.url), title: String((x && x.title) || '').trim() })).filter(x => x.url);
+    const list = all.map(x => ({ url: safeHttpUrl(x && x.url), title: String((x && x.title) || '').trim() })).filter(x => x.url);
     if (!list.length) return;
     const row = container.createDiv({ cls: 'ai-sources' });
-    row.addClass('aip-s3f7d931');
+    aipClass(row, 'aip-s3f7d931');
     row.createSpan({ text: 'Sources:' });
     list.slice(0, WEB_SOURCES_MAX).forEach(src => {
       let host = ''; try { host = new URL(src.url).hostname.replace(/^www\./, ''); } catch (_) { /* keep empty */ }
@@ -18470,61 +17907,8 @@ class ChatView extends ItemView {
       a.setAttribute('target', '_blank');
       a.setAttribute('rel', 'noopener');
       a.setAttribute('title', src.url);
-      a.addClass('aip-s668919e6');
+      aipClass(a, 'aip-s668919e6');
     });
-  }
-
-  /** The collapsible panel for notes, and the clickable [n] markers inside the answer. */
-  _renderNoteSources(container, notes) {
-    if (container.querySelector && container.querySelector('.aip-sources-panel')) return;      // already drawn
-    const text = (container.textContent || '');
-    const cited = citedNumbers(text, notes.map(x => x.n));
-    const panel = container.createEl('details', { cls: 'aip-sources-panel' });
-    panel.createEl('summary', { text: `Sources (${notes.length})` });
-    notes.forEach(src => {
-      const row = panel.createDiv({ cls: 'aip-source' });
-      row.createSpan({ text: `[${src.n}]`, cls: 'aip-source-n' });
-      const body = row.createDiv();
-      const title = body.createEl('button', { text: src.title, cls: 'aip-source-title' });
-      title.setAttribute('aria-label', `Open ${src.title}${src.heading ? ', section ' + src.heading : ''}`);
-      title.addEventListener('click', () => this.plugin.openNoteAt(src));
-      body.createDiv({ text: (src.heading ? `${src.path} › ${src.heading}` : src.path) + (cited.has(src.n) ? ' · cited' : ''), cls: 'aip-source-meta' });
-      if (src.snippet) row.createDiv({ text: src.snippet, cls: 'aip-source-snippet' });
-      const bar = row.createDiv({ cls: 'aip-relbar' });
-      bar.setAttribute('role', 'img');
-      bar.setAttribute('aria-label', `Relevance ${Math.round((src.rel || 0) * 100)} percent`);
-      bar.createDiv({ cls: 'aip-relbar-fill' }).style.setProperty('--aip-w', String(Math.round((src.rel || 0) * 100)));
-    });
-    this._linkNoteCitations(container, notes);
-  }
-
-  /** Turns [n] in the rendered answer into small superscript links that open the cited note. */
-  _linkNoteCitations(root, notes) {
-    if (typeof document === 'undefined' || !document.createTreeWalker) return;
-    const byN = new Map(notes.map(x => [x.n, x]));
-    const walker = document.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
-    const nodes = [];
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
-    for (const node of nodes) {
-      const p = node.parentElement;
-      if (!p || (p.closest && p.closest('pre, code, a, button, summary, .aip-sources-panel, .ai-sources'))) continue;
-      const parts = splitCitations(node.nodeValue, new Set(byN.keys()));
-      if (!parts.some(x => x.cite)) continue;
-      const frag = document.createDocumentFragment();
-      for (const part of parts) {
-        if (part.text !== undefined) { frag.appendChild(document.createTextNode(part.text)); continue; }
-        const src = byN.get(part.cite);
-        const sup = document.createElement('sup');
-        sup.className = 'aip-cite';
-        const btn = document.createElement('button');
-        btn.textContent = String(part.cite);
-        btn.setAttribute('aria-label', `Source ${part.cite}: ${src.title}`);
-        btn.addEventListener('click', () => this.plugin.openNoteAt(src));
-        sup.appendChild(btn);
-        frag.appendChild(sup);
-      }
-      node.parentNode.replaceChild(frag, node);
-    }
   }
 
   /** While a plan awaits approval, every request carries the plan rules (a task layer; not stored). */
@@ -18545,7 +17929,7 @@ class ChatView extends ItemView {
     if (i !== last || !session.messages[i] || session.messages[i].role !== 'assistant') return;
 
     const row = container.createDiv({ cls: 'ai-plan-approval' });
-    row.addClass('aip-se083fcae');
+    aipClass(row, 'aip-se083fcae');
     row.createSpan({ text: 'Plan mode: nothing has been changed. Approve the plan to let the AI carry it out, or tell it what to change.' });
     const button = (text, cls, onClick) => {
       const b = row.createEl('button', { text, cls, attr: { type: 'button' } });
@@ -18584,7 +17968,7 @@ class ChatView extends ItemView {
     if (!lastUser || lastUser.invokedSkill) return;                  // a skill that was run is already a skill
 
     const row = msgContainer.createDiv({ cls: 'ai-skill-offer' });
-    row.addClass('aip-se083fcae');
+    aipClass(row, 'aip-se083fcae');
     row.createSpan({ text: 'That took several steps. Save the procedure as a skill?' });
     const button = (text, onClick) => {
       const b = row.createEl('button', { text, attr: { type: 'button' } });
@@ -18622,11 +18006,11 @@ class ChatView extends ItemView {
   _appendBranchControl(container, fork, anchorIndex) {
     const row = container.createDiv({ cls: 'ai-branch-nav' });
     row.setAttribute('dir', 'ltr');                       // reads "‹ 2/3 ›" in RTL chats too
-    row.addClass('aip-sb03c49b6');
+    aipClass(row, 'aip-sb03c49b6');
 
     const arrow = (glyph, label, targetId) => {
       const btn = row.createEl('button', { text: glyph, attr: { 'aria-label': label, type: 'button' } });
-      btn.addClass('aip-scbacdb7a');
+      aipClass(btn, 'aip-scbacdb7a');
       if (targetId) {
         aipSet(btn, 'cursor', 'pointer');
         btn.addEventListener('click', (e) => { e.stopPropagation(); this._switchBranch(targetId, anchorIndex); });
@@ -18637,7 +18021,7 @@ class ChatView extends ItemView {
     };
     arrow('‹', 'Previous branch', fork.prevId);
     const count = row.createEl('span', { text: `${fork.pos}/${fork.total}` });
-    count.addClass('aip-sa60a7eb5');
+    aipClass(count, 'aip-sa60a7eb5');
     arrow('›', 'Next branch', fork.nextId);
   }
 
@@ -19492,7 +18876,7 @@ class ChatView extends ItemView {
 
       // ── Resend button ──────────────────────────────────────────────────
       const resendBtn = msgContainer.createEl('button', { cls: 'ai-resend-btn' });
-      resendBtn.addClass('aip-s866345a6');
+      aipClass(resendBtn, 'aip-s866345a6');
       const rsIcon = resendBtn.createSpan();
       setIcon(rsIcon, 'refresh-cw');
       resendBtn.createSpan().textContent = 'Resend';
@@ -19660,7 +19044,7 @@ class ChatView extends ItemView {
     aipSet(progressContainer, 'alignSelf', 'flex-end');
 
     const progressBubble = progressContainer.createDiv({ cls: 'ai-msg assistant' });
-    progressBubble.addClass('aip-sd6c58dab');
+    aipClass(progressBubble, 'aip-sd6c58dab');
     aipSet(progressBubble, 'color', 'var(--text-muted)');
 
     const progressText = progressBubble.createSpan();
@@ -19671,7 +19055,7 @@ class ChatView extends ItemView {
     let cancelled = false;
     if (files.length > 1) {
       const stopBtn = progressBubble.createEl('button', { text: 'Stop' });
-      stopBtn.addClass('aip-sbd77f2f2');
+      aipClass(stopBtn, 'aip-sbd77f2f2');
       stopBtn.addEventListener('click', () => {
         cancelled = true;
         stopBtn.disabled = true;
@@ -19839,37 +19223,37 @@ class NamingTemplateModal extends Modal {
 
     // ── Header ──────────────────────────────────────────────────────────
     const header = contentEl.createEl('h2');
-    header.addClass('aip-s8dad8c04');
+    aipClass(header, 'aip-s8dad8c04');
     const hIcon = header.createSpan();
     setIcon(hIcon, 'type');
     header.appendChild(document.createTextNode('Auto-Naming Template'));
 
     // ── Template textarea ────────────────────────────────────────────────
     const templateLabel = contentEl.createEl('label', { text: 'Prompt Template:' });
-    templateLabel.addClass('aip-s3b4b316b');
+    aipClass(templateLabel, 'aip-s3b4b316b');
 
     const desc = contentEl.createEl('div', {
       text: '{{message}} is replaced with the first user message.'
     });
-    desc.addClass('aip-s38275a45');
+    aipClass(desc, 'aip-s38275a45');
 
     const textarea = contentEl.createEl('textarea');
     textarea.value = this.plugin.settings.namingPromptTemplate
       || 'Based on this first message, generate a very short, concise title (maximum 5-6 words) for a conversation. The title should capture the main topic or intent. Return ONLY the title, no quotes, no explanations, no extra text, no punctuation at the end.\n\nFirst message: "{{message}}"\n\nConversation title:';
     textarea.rows = 7;
-    textarea.addClass('aip-s3e5b5ad0');
+    aipClass(textarea, 'aip-s3e5b5ad0');
 
     // ── Provider + Model row ─────────────────────────────────────────────
     const providerRow = contentEl.createDiv();
-    providerRow.addClass('aip-s87842f3f');
+    aipClass(providerRow, 'aip-s87842f3f');
 
     // Provider dropdown
     const provWrap = providerRow.createDiv();
-    provWrap.addClass('aip-s2b6a960');
+    aipClass(provWrap, 'aip-s2b6a960');
     const provLabel = provWrap.createEl('label', { text: 'AI Provider for Naming:' });
-    provLabel.addClass('aip-sd43a7b94');
+    aipClass(provLabel, 'aip-sd43a7b94');
     const providerSelect = provWrap.createEl('select');
-    providerSelect.addClass('aip-se7100c27');
+    aipClass(providerSelect, 'aip-se7100c27');
     const providerOptions = [
       { value: 'default',   label: 'Default (use active provider)' },
       { value: 'local',     label: 'Local AI' },
@@ -19886,17 +19270,17 @@ class NamingTemplateModal extends Modal {
 
     // Model text field — hidden when provider is 'default' (active provider owns the model)
     const modelWrap = providerRow.createDiv();
-    modelWrap.addClass('aip-s2b6a960');
+    aipClass(modelWrap, 'aip-s2b6a960');
     const modelLabel = modelWrap.createEl('label', { text: 'Model Override (optional):' });
-    modelLabel.addClass('aip-sd43a7b94');
+    aipClass(modelLabel, 'aip-sd43a7b94');
     const modelInput = modelWrap.createEl('input', { type: 'text' });
-    modelInput.addClass('aip-s938d2865');
+    aipClass(modelInput, 'aip-s938d2865');
 
     // Hint below model field
     const modelHint = modelWrap.createEl('div', {
       text: "Leave empty to use the provider's configured model."
     });
-    modelHint.addClass('aip-sc109ecfc');
+    aipClass(modelHint, 'aip-sc109ecfc');
 
     // Per-provider placeholder defaults and value sync
     const PROVIDER_DEFAULTS = {
@@ -19923,13 +19307,13 @@ class NamingTemplateModal extends Modal {
 
     // ── Parameters row ───────────────────────────────────────────────────
     const paramsRow = contentEl.createDiv();
-    paramsRow.addClass('aip-sa3a1d754');
+    aipClass(paramsRow, 'aip-sa3a1d754');
 
     const makeParamField = (label, key, type, min, max, step) => {
       const wrap = paramsRow.createDiv();
-      wrap.addClass('aip-s2b6a960');
+      aipClass(wrap, 'aip-s2b6a960');
       const lbl = wrap.createEl('label', { text: label });
-      lbl.addClass('aip-sd43a7b94');
+      aipClass(lbl, 'aip-sd43a7b94');
       const inp = wrap.createEl('input', { type });
       inp.value = this.plugin.settings[key] ?? '';
       if (type === 'range') {
@@ -19937,7 +19321,7 @@ class NamingTemplateModal extends Modal {
         const valDisplay = wrap.createEl('span', {
           text: ' ' + inp.value
         });
-        valDisplay.addClass('aip-s7fca1955');
+        aipClass(valDisplay, 'aip-s7fca1955');
         inp.addEventListener('input', () => {
           valDisplay.textContent = ' ' + inp.value;
           this.plugin.settings[key] = parseFloat(inp.value);
@@ -19963,17 +19347,17 @@ class NamingTemplateModal extends Modal {
 
     // ── Preview section ──────────────────────────────────────────────────
     const previewBox = contentEl.createDiv();
-    previewBox.addClass('aip-sa928b23');
+    aipClass(previewBox, 'aip-sa928b23');
 
     const previewTitle = previewBox.createEl('div', { text: 'Live Preview' });
-    previewTitle.addClass('aip-s945f38a0');
+    aipClass(previewTitle, 'aip-s945f38a0');
 
     const previewInput = previewBox.createEl('input', { type: 'text' });
     previewInput.placeholder = 'Enter a sample message to test naming…';
-    previewInput.addClass('aip-sc02c8d3a');
+    aipClass(previewInput, 'aip-sc02c8d3a');
 
     const previewResult = previewBox.createDiv();
-    previewResult.addClass('aip-s2ce9c96a');
+    aipClass(previewResult, 'aip-s2ce9c96a');
     aipSet(previewResult, 'color', 'var(--text-muted)');
     previewResult.textContent = 'Result will appear here…';
 
@@ -19981,7 +19365,7 @@ class NamingTemplateModal extends Modal {
     testBtn.addClass('aip-s762651');
     const testIcon = testBtn.createSpan();
     setIcon(testIcon, 'play');
-    testIcon.addClass('aip-s417908ef');
+    aipClass(testIcon, 'aip-s417908ef');
     testBtn.createSpan().textContent = 'Test Naming';
 
     testBtn.addEventListener('click', async () => {
@@ -20003,7 +19387,7 @@ class NamingTemplateModal extends Modal {
 
     // ── Reset to default button ─────────────────────────────────────────
     const resetBtn = contentEl.createEl('button', { text: 'Reset to Default' });
-    resetBtn.addClass('aip-s30d23abb');
+    aipClass(resetBtn, 'aip-s30d23abb');
     resetBtn.addEventListener('click', () => {
       textarea.value = 'Based on this first message, generate a very short, concise title (maximum 5-6 words) for a conversation. The title should capture the main topic or intent. Return ONLY the title, no quotes, no explanations, no extra text, no punctuation at the end.\n\nFirst message: "{{message}}"\n\nConversation title:';
       new Notice('Template reset to default');
@@ -20011,11 +19395,11 @@ class NamingTemplateModal extends Modal {
 
     // ── Footer buttons ───────────────────────────────────────────────────
     const footer = contentEl.createDiv();
-    footer.addClass('aip-sb9079d93');
+    aipClass(footer, 'aip-sb9079d93');
     footer.appendChild(resetBtn);
 
     const saveBtn = footer.createEl('button', { text: 'Save' });
-    saveBtn.addClass('aip-s2cd68d6');
+    aipClass(saveBtn, 'aip-s2cd68d6');
     saveBtn.addEventListener('click', () => {
       this.plugin.settings.namingPromptTemplate = textarea.value;
       this.plugin.settings.namingProvider       = providerSelect.value;
@@ -20053,15 +19437,15 @@ const SettingsMixin = {
    */
   buildSettingsUI(rootEl, { scrollable = false } = {}) {
     const tabsContainer = rootEl.createDiv({ cls: 'ai-settings-tabs' });
-    tabsContainer.addClass('aip-s4cb04ffb');
+    aipClass(tabsContainer, 'aip-s4cb04ffb');
 
     const makeTab = (icon, label, active = false) => {
       const tab = tabsContainer.createEl('button', { cls: 'ai-tab-btn' + (active ? ' active' : '') });
       const iconSpan = tab.createSpan();
       setIcon(iconSpan, icon);
-      iconSpan.addClass('aip-se480c315');
+      aipClass(iconSpan, 'aip-se480c315');
       tab.appendChild(document.createTextNode(label));
-      tab.addClass('aip-sf556fa09');
+      aipClass(tab, 'aip-sf556fa09');
       return tab;
     };
 
@@ -20082,7 +19466,7 @@ const SettingsMixin = {
       aipSet(contentContainer, 'maxHeight', '400px');
       aipSet(contentContainer, 'overflowY', 'auto');
     }
-    contentContainer.addClass('aip-sea56ff8a');
+    aipClass(contentContainer, 'aip-sea56ff8a');
 
     this.showLocalSettings(contentContainer);
     this.setActiveTab(localTab, allTabs.filter(t => t !== localTab));
@@ -20122,13 +19506,13 @@ showLocalSettings(container) {
   container.empty();
   
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.addClass('aip-s61b5fc4e');
+  aipClass(section, 'aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'monitor-speaker');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('Local Model Configuration'));
   
   const localBaseInput = this.createInputField(section, 'Base URL:', 'baseUrl', this.plugin.settings.baseUrl, 'text', 'http://127.0.0.1:11434');
@@ -20142,13 +19526,13 @@ showCloudSettings(container) {
   container.empty();
   
   const apiTypeSection = container.createDiv({ cls: 'ai-settings-section' });
-  apiTypeSection.addClass('aip-s61b5fc4e');
+  aipClass(apiTypeSection, 'aip-s61b5fc4e');
   
   const h3 = apiTypeSection.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'server');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('Cloud Provider Selection'));
 
   this.createAPITypeSelector(apiTypeSection);
@@ -20159,7 +19543,7 @@ showCloudSettings(container) {
 
 createAPITypeSelector(container) {
   const row = container.createDiv({ cls: 'ai-api-type-selector' });
-  row.addClass('aip-sd16c59b3');
+  aipClass(row, 'aip-sd16c59b3');
 
   const providers = [
     { id: 'openai', name: 'OpenAI', icon: 'cpu' },
@@ -20175,13 +19559,13 @@ createAPITypeSelector(container) {
     
     const iconSpan = btn.createSpan();
     setIcon(iconSpan, provider.icon);
-    iconSpan.addClass('aip-s417908ef');
+    aipClass(iconSpan, 'aip-s417908ef');
     
     const textSpan = btn.createSpan();
     textSpan.textContent = provider.name;
-    textSpan.addClass('aip-s5f8df685');
+    aipClass(textSpan, 'aip-s5f8df685');
     
-    btn.addClass('aip-se1531a37');
+    aipClass(btn, 'aip-se1531a37');
     btn.style.border = '2px solid';
     aipSet(btn, 'background', 'var(--background-secondary)');
     
@@ -20231,13 +19615,13 @@ showSpecificAPISettings(container) {
 
 showOpenAISettings(container) {
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.addClass('aip-s61b5fc4e');
+  aipClass(section, 'aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'cpu');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('OpenAI Configuration'));
 
   const openaiKeyInput = this.createInputField(section, 'API Key:', 'openaiApiKey', 
@@ -20255,13 +19639,13 @@ showOpenAISettings(container) {
 
 showGeminiSettings(container) {
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.addClass('aip-s61b5fc4e');
+  aipClass(section, 'aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'sparkles');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('Google Gemini Configuration'));
   
   const geminiKeyInput = this.createInputField(section, 'API Key:', 'geminiApiKey', 
@@ -20276,13 +19660,13 @@ showGeminiSettings(container) {
 
 showAnthropicSettings(container) {
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.addClass('aip-s61b5fc4e');
+  aipClass(section, 'aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'cloud');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('Anthropic Claude Configuration'));
 
   const anthropicKeyInput = this.createInputField(section, 'API Key:', 'anthropicApiKey', 
@@ -20295,13 +19679,13 @@ showAnthropicSettings(container) {
 
 showCustomSettings(container) {
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.addClass('aip-s61b5fc4e');
+  aipClass(section, 'aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'settings');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('Custom API Configuration'));
 
   // Presets: pick a service and the endpoint is filled in; then add your key and refresh the model list.
@@ -20323,7 +19707,7 @@ showCustomSettings(container) {
   this.createModelField(section, 'Model Name:', 'customModel', '', 'custom', [customKeyInput, customEpInput]);
   
   const row = section.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-s50fbb219');
+  aipClass(row, 'aip-s50fbb219');
   
   row.createEl('label', { text: 'HTTP Headers (JSON):' }).style.display = 'block';
   
@@ -20332,13 +19716,13 @@ showCustomSettings(container) {
     rows: 3
   });
   headersTextEl = headersText;
-  headersText.addClass('aip-s57bd3956');
+  aipClass(headersText, 'aip-s57bd3956');
   headersText.addEventListener('change', (e) => {
     this.plugin.settings.customHeaders = e.target.value;
   });
 
   const row2 = section.createDiv({ cls: 'ai-settings-row' });
-  row2.addClass('aip-s50fbb219');
+  aipClass(row2, 'aip-s50fbb219');
   
   row2.createEl('label', { text: 'Body Template (JSON):' }).style.display = 'block';
   
@@ -20347,7 +19731,7 @@ showCustomSettings(container) {
     rows: 4
   });
   templateTextEl = templateText;
-  templateText.addClass('aip-s57bd3956');
+  aipClass(templateText, 'aip-s57bd3956');
   templateText.addEventListener('change', (e) => {
     this.plugin.settings.customBodyTemplate = e.target.value;
   });
@@ -20358,18 +19742,18 @@ showCustomSettings(container) {
 /** A titled settings card (the look every tab shares). Returns the card element. */
 _settingsCard(container, icon, title, hint) {
   const card = container.createDiv({ cls: 'ai-settings-section' });
-  card.addClass('aip-s61b5fc4e');
+  aipClass(card, 'aip-s61b5fc4e');
 
   const h3 = card.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, icon);
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode(title));
 
   if (hint) {
     const p = card.createEl('p');
-    p.addClass('aip-s3ee33b37');
+    aipClass(p, 'aip-s3ee33b37');
     p.textContent = hint;
   }
   return card;
@@ -20379,33 +19763,44 @@ _settingsCard(container, icon, title, hint) {
 showGeneralSettings(container) {
   container.empty();
 
-  const section = this._settingsCard(container, 'settings', 'General Settings');
-  this.createSliderField(section, 'Temperature:', 'temperature', this.plugin.settings.temperature, 0, 2, 0.1);
-  this.createInputField(section, 'Max Tokens:', 'max_tokens', this.plugin.settings.max_tokens, 'number', '2048');
-  this.createInputField(section, 'Timeout (ms):', 'timeoutMs', this.plugin.settings.timeoutMs, 'number', '120000');
-  this.createToggleButton(section, 'Auto-check health on startup:', 'autoCheckHealth', this.plugin.settings.autoCheckHealth, true);
-  this.createToggleButton(section, 'Show token counter:', 'showTokenCounter', this.plugin.settings.showTokenCounter);
-  this.createToggleButton(section, 'Prompt caching (Anthropic): reuse the unchanged start of each request (tools, instructions, earlier messages) so repeated rounds cost less and start faster:', 'promptCaching', this.plugin.settings.promptCaching, true);
-  const areaRow = aipRow(section, 'The brain icon and “Open AI Assistant” open the chat in:');
+  // Model requests: how each request to the model is made.
+  const requests = this._settingsCard(container, 'gauge', 'Model Requests');
+  this.createSliderField(requests, 'Temperature:', 'temperature', this.plugin.settings.temperature, 0, 2, 0.1);
+  this.createInputField(requests, 'Max Tokens:', 'max_tokens', this.plugin.settings.max_tokens, 'number', '2048');
+  this.createInputField(requests, 'Timeout (ms):', 'timeoutMs', this.plugin.settings.timeoutMs, 'number', '120000');
+  this.createToggleButton(requests, 'Request and show the model\'s reasoning when a reasoning level is selected:', 'showReasoning', this.plugin.settings.showReasoning);
+  this.createToggleButton(requests, 'Prompt caching (Anthropic): reuse the unchanged start of each request (tools, instructions, earlier messages) so repeated rounds cost less and start faster:', 'promptCaching', this.plugin.settings.promptCaching, true);
+  this.createToggleButton(requests, 'Auto-check health on startup:', 'autoCheckHealth', this.plugin.settings.autoCheckHealth, true);
+
+  // Chat window: how the chat looks and behaves.
+  const chat = this._settingsCard(container, 'message-square', 'Chat Window');
+  const areaRow = aipRow(chat, 'The brain icon and “Open AI Assistant” open the chat in:');
   aipSelect(areaRow, [{ value: 'sidebar', text: 'The sidebar' }, { value: 'tab', text: 'A tab in the main area (chat page)' }],
     this.plugin.settings.defaultOpenArea || 'sidebar', (v) => { this.plugin.settings.defaultOpenArea = v; this.plugin.saveSettings(); });
-  this.createToggleButton(section, 'Auto-scroll chat while streaming responses:', 'autoScrollOnStream', this.plugin.settings.autoScrollOnStream);
-  this.createToggleButton(section, 'Request and show the model\'s reasoning when a reasoning level is selected:', 'showReasoning', this.plugin.settings.showReasoning);
-  this.createToggleButton(section, 'Mentions: @note, @folder and #tag in the message box:', 'mentionsEnabled', this.plugin.settings.mentionsEnabled);
-  if (this.plugin._secretStorage()) {
-    this.createToggleButton(section, 'Store API keys in Obsidian secure storage instead of data.json:', 'useSecureKeyStorage', this.plugin.settings.useSecureKeyStorage);
-  }
-  this.createInputPositionSelector(section);
+  this.createInputPositionSelector(chat);
+  this.createToggleButton(chat, 'Auto-scroll chat while streaming responses:', 'autoScrollOnStream', this.plugin.settings.autoScrollOnStream);
+  this.createToggleButton(chat, 'Show token counter:', 'showTokenCounter', this.plugin.settings.showTokenCounter);
+  this.createToggleButton(chat, 'Mentions: @note, @folder and #tag in the message box:', 'mentionsEnabled', this.plugin.settings.mentionsEnabled);
   const stg = this.plugin.settings;
   if (stg.messageCollapseEnabled === undefined) stg.messageCollapseEnabled = (stg.messageCollapseLines ?? 5) > 0;
   if (!(stg.messageCollapseLines >= 1)) stg.messageCollapseLines = 1;
-  const collapseSlider = this.createSliderField(section, 'Collapse user messages longer than N lines:', 'messageCollapseLines', stg.messageCollapseLines, 1, 20, 1);
+  const collapseSlider = this.createSliderField(chat, 'Collapse user messages longer than N lines:', 'messageCollapseLines', stg.messageCollapseLines, 1, 20, 1);
   const collapseRow = collapseSlider.parentElement;
   aipSet(collapseRow, 'display', stg.messageCollapseEnabled ? '' : 'none');
-  this.createToggleButton(section, 'Collapse long user messages:', 'messageCollapseEnabled', stg.messageCollapseEnabled, false, (on) => {
+  this.createToggleButton(chat, 'Collapse long user messages:', 'messageCollapseEnabled', stg.messageCollapseEnabled, false, (on) => {
     aipSet(collapseRow, 'display', on ? '' : 'none');
   });
-  section.insertBefore(section.lastElementChild, collapseRow);
+  chat.insertBefore(chat.lastElementChild, collapseRow);
+
+  // Notifications, then privacy and troubleshooting, then the relay.
+  this._createNotificationsCard(container);
+  const care = this._settingsCard(container, 'shield-check', 'Privacy & Troubleshooting');
+  if (this.plugin._secretStorage()) {
+    this.createToggleButton(care, 'Store API keys in Obsidian secure storage instead of data.json:', 'useSecureKeyStorage', this.plugin.settings.useSecureKeyStorage);
+  }
+  this.createToggleButton(care, 'Debug log: keep a log of what the plugin does in its folder (view it with “Open log”; it contains file names, never your keys):', 'debugMode', this.plugin.settings.debugMode, false);
+
+  this._createRelayCard(container);
 },
 
 /** Agent: the AI folder and everything the AI can use or do beyond plain chat. */
@@ -20433,36 +19828,8 @@ showAgentSettings(container) {
     this.plugin.settings.webSearchEnabled, false, (on) => { if (searchRow) aipSet(searchRow, 'display', on ? 'block' : 'none'); });
   searchRow = this._createWebSearchSection(tools);
   this.createToggleButton(tools, 'Notifications: let the AI show a short notification, for example when a long or scheduled task is done (adds a tool to every request):', 'aiNotifications', this.plugin.settings.aiNotifications, false, () => this.plugin.registerFeatureTools());
-  this.createToggleButton(tools, 'Tell me when a long reply is finished:', 'notifyOnDone', this.plugin.settings.notifyOnDone, false);
-  this.createToggleButton(tools, 'Tell me when the AI is waiting for my permission or review:', 'notifyOnPermission', this.plugin.settings.notifyOnPermission, false);
-  this.createToggleButton(tools, 'Play a short sound with these notices:', 'notifySound', this.plugin.settings.notifySound, false);
-  this.createToggleButton(tools, 'Only when Obsidian is not the window in front:', 'notifyOnlyWhenAway', this.plugin.settings.notifyOnlyWhenAway, true);
-  // ── Vault search ──
-  this.createToggleButton(tools, 'Vault search: keep a local index of your notes (titles, headings, tags, text) for the search window, Relevant Notes and the AI. Stored in the plugin folder:', 'vaultSearchEnabled', this.plugin.settings.vaultSearchEnabled, true, () => this.plugin.syncVaultSearchTool());
-  this.createToggleButton(tools, 'Also search saved AI conversations (the Conversations folder):', 'vaultSearchIncludeChats', this.plugin.settings.vaultSearchIncludeChats, false, () => { if (this.plugin._vaultIndex) this.plugin.vaultIndex.refresh({ force: true }).catch(() => {}); });
-  const exRow = aipRow(tools, 'Folders left out of the index (one per line):');
-  const exArea = exRow.createEl('textarea', { text: (this.plugin.settings.vaultSearchExclude || []).join('\n'), cls: 'aip-textarea aip-mono' });
-  exArea.rows = 3;
-  exArea.placeholder = 'Templates\nArchive';
-  exArea.addEventListener('change', (e) => {
-    this.plugin.settings.vaultSearchExclude = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
-    this.plugin.saveSettings(); // backend-only: no UI re-render needed
-    if (this.plugin._vaultIndex) this.plugin.vaultIndex.refresh().catch(() => {});
-  });
 
-  // ── YouTube transcripts ──
-  this.createToggleButton(tools, 'YouTube transcripts: let the AI read the captions of a YouTube link you share:', 'youtubeEnabled', this.plugin.settings.youtubeEnabled, true, () => this.plugin.syncYouTubeTool());
-  const ytRow = aipRow(tools, 'Folder for downloaded transcripts, and the caption language to prefer (for example en, ar, fr):');
-  const ytFolder = ytRow.createEl('input', { cls: 'aip-input' });
-  ytFolder.type = 'text';
-  ytFolder.value = this.plugin.settings.youtubeFolder || 'YouTube';
-  ytFolder.addEventListener('change', (e) => { this.plugin.settings.youtubeFolder = e.target.value.trim() || 'YouTube'; this.plugin.saveSettings(); });
-  const ytLang = ytRow.createEl('input', { cls: 'aip-input aip-input-num' });
-  ytLang.type = 'text';
-  ytLang.value = this.plugin.settings.youtubeLanguage || 'en';
-  ytLang.addEventListener('change', (e) => { this.plugin.settings.youtubeLanguage = e.target.value.trim().toLowerCase() || 'en'; this.plugin.saveSettings(); });
-
-  // ── Custom commands and the debug log ──
+  // ── Custom commands ──
   const ccRow = aipRow(tools, 'Custom commands: prompts you define once and run from the command palette (Run custom command), on a selection (Apply custom command) or from the chat:');
   (this.plugin.settings.customCommands || []).forEach(cmd => {
     const line = ccRow.createDiv({ cls: 'aip-modal-actions' });
@@ -20470,13 +19837,7 @@ showAgentSettings(container) {
     line.createEl('button', { text: 'Edit', cls: 'aip-btn' }).addEventListener('click', () => new CustomCommandModal(this.app, this.plugin, cmd, () => this.display()).open());
   });
   ccRow.createEl('button', { text: 'Add custom command', cls: 'aip-btn' }).addEventListener('click', () => new CustomCommandModal(this.app, this.plugin, null, () => this.display()).open());
-  this.createToggleButton(tools, 'Debug log: keep a log of what the plugin does in its folder (view it with “Open log”; it contains file names, never your keys):', 'debugMode', this.plugin.settings.debugMode, false);
 
-  const minRow = aipRow(tools, 'A reply counts as long after this many seconds (5–600):');
-  aipNumber(minRow, { min: 5, max: 600, value: this.plugin.settings.notifyMinSeconds || 20, fallback: 20 }, (n) => {
-    this.plugin.settings.notifyMinSeconds = n;
-    this.plugin.saveSettings(); // backend-only: no UI re-render needed
-  });
   let hooksRow = null;
   this.createToggleButton(tools, 'Event hooks: run a command or skill before file writes, after replies, or when the plugin loads:', 'hooksEnabled',
     this.plugin.settings.hooksEnabled, false, (on) => { if (hooksRow) aipSet(hooksRow, 'display', on ? 'block' : 'none'); });
@@ -20484,26 +19845,31 @@ showAgentSettings(container) {
 
   this._createPermissionsSection(container, 'tools');
   
-  // relay
+},
+
+
+/** Relay: keeps answers when the connection drops (General tab). */
+_createRelayCard(container) {
+  const stg = this.plugin.settings;
     const relay = this._settingsCard(container, 'cloud', 'Relay: keeps answers when the connection drops',
     'Free, runs on your own Cloudflare account, works with every provider, on desktop and phone. Set it up once here; no terminal needed.');
   const relayHead = relay.querySelector('h3');
   const relayTools = relayHead.createSpan();
-  relayTools.addClass('aip-sde8ef8b3');
+  aipClass(relayTools, 'aip-sde8ef8b3');
   
   const roundBtn = (level, text, size, fontSize, label) => {
     const b = level.createEl('button', { text, attr: { type: 'button', 'aria-label': label, title: label } });
     aipSet(b, 'width', size + 'px');
     aipSet(b, 'height', size + 'px');
     aipSet(b, 'minWidth', size + 'px');
-    b.addClass('aip-s7c3e49dd');
+    aipClass(b, 'aip-s7c3e49dd');
     aipSet(b, 'fontSize', fontSize + 'px');
     return b;
   };
   const infoBtn = roundBtn(relayTools, 'i', 26, 14, 'How to get the token');
 
   const steps = relay.createDiv();
-  steps.addClass('aip-sca5caa77');
+  aipClass(steps, 'aip-sca5caa77');
   aipSet(steps, 'display', 'none');
   steps.textContent = '1. Tap the "Open" circle to go to Cloudflare. If it asks, sign in, then search for "API Tokens" and open it.\n2. Tap Create Token, pick the "Edit Cloudflare Workers" template, then Continue and Create Token, and copy the token.\n3. Paste it below and tap "Set up relay".';
   infoBtn.addEventListener('click', () => { aipSet(steps, 'display', aipGet(steps, 'display') === 'none' ? 'block' : 'none'); });
@@ -20513,17 +19879,17 @@ showAgentSettings(container) {
 
   const field = (label, type, placeholder) => {
     const row = relay.createDiv({ cls: 'ai-settings-row' });
-    row.addClass('aip-sd02f232d');
+    aipClass(row, 'aip-sd02f232d');
     row.createEl('label', { text: label }).style.display = 'block';
     const input = row.createEl('input', { type, placeholder });
-    input.addClass('aip-sf0f51fd6');
+    aipClass(input, 'aip-sf0f51fd6');
     return input;
   };
   const cfTokenInput = field('Cloudflare token:', 'password', 'Paste here');
   const cfAccountInput = field('Account ID:', 'text', 'Paste here (Optional)');
 
   const progress = relay.createDiv();
-  progress.addClass('aip-scb4b9e1e');
+  aipClass(progress, 'aip-scb4b9e1e');
   const setupBtn = relay.createEl('button', { text: stg.relayUrl ? 'Set up relay again / update' : 'Set up relay', attr: { type: 'button' } });
   setupBtn.classList.add('mod-cta');
   setupBtn.addEventListener('click', async () => {
@@ -20539,6 +19905,20 @@ showAgentSettings(container) {
       setupBtn.disabled = false;
     }
   });
+},
+
+/** General tab: a notice when a long reply is finished or the AI needs you. */
+_createNotificationsCard(container) {
+  const section = this._settingsCard(container, 'bell', 'Notifications', 'A short notice when you are working somewhere else.');
+  this.createToggleButton(section, 'Tell me when a long reply is finished:', 'notifyOnDone', this.plugin.settings.notifyOnDone, false);
+  const minRow = aipRow(section, 'A reply counts as long after this many seconds (5–600):');
+  aipNumber(minRow, { min: 5, max: 600, value: this.plugin.settings.notifyMinSeconds || 20, fallback: 20 }, (n) => {
+    this.plugin.settings.notifyMinSeconds = n;
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+  this.createToggleButton(section, 'Tell me when the AI is waiting for my permission or review:', 'notifyOnPermission', this.plugin.settings.notifyOnPermission, false);
+  this.createToggleButton(section, 'Play a short sound with these notices:', 'notifySound', this.plugin.settings.notifySound, false);
+  this.createToggleButton(section, 'Only when Obsidian is not the window in front:', 'notifyOnlyWhenAway', this.plugin.settings.notifyOnlyWhenAway, true);
 },
 
 /** Conversations tab: how chats are stored, edited and kept within the context window. */
@@ -20575,8 +19955,38 @@ _createConversationOptions(container) {
 /** File Access tab: how proposed changes are reviewed, and planning before any change. */
 _createReviewCard(container) {
   const section = this._settingsCard(container, 'git-compare', 'Reviewing & Planning Changes');
+  // Where and how a proposed change is shown to you.
+  const surfaceRow = aipRow(section, 'Where AI file changes are reviewed:');
+  aipSelect(surfaceRow, [
+    { value: 'window', text: 'Popup window' },
+    { value: 'tab', text: 'Workspace tab — Obsidian stays usable while you decide (keys: j/k move, a accept, r reject)' }
+  ], this.plugin.settings.reviewSurface || 'window', (v) => {
+    this.plugin.settings.reviewSurface = v;
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+
+  this.createToggleButton(section, 'Preview new files: show a new file for review before it is created:', 'previewNewFiles', this.plugin.settings.previewNewFiles, false);
+
+  const autoRow = aipRow(section, 'Auto-accept folders (one per line). Edits to files inside these folders are applied without the review window; Undo still works:');
+  const autoTextarea = autoRow.createEl('textarea', { text: (this.plugin.settings.autoAcceptFolders || []).join('\n'), cls: 'aip-textarea aip-mono' });
+  autoTextarea.rows = 3;
+  autoTextarea.placeholder = 'Scratch\nDaily Notes';
+  autoTextarea.addEventListener('change', (e) => {
+    this.plugin.settings.autoAcceptFolders = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+
   this.createToggleButton(section, 'Ignore whitespace-only differences in diff review:', 'ignoreWhitespaceInDiff', this.plugin.settings.ignoreWhitespaceInDiff);
   this.createToggleButton(section, 'Fold unchanged lines in diff review (show only changes + context):', 'collapseUnchangedInDiff', this.plugin.settings.collapseUnchangedInDiff);
+
+  const undoRow = aipRow(section, 'Undo history (AI file changes kept for “Undo last AI file change”, 1–100):');
+  aipNumber(undoRow, { min: 1, max: 100, value: this.plugin.settings.keepUndoEntries || 20, fallback: 20 }, (n) => {
+    this.plugin.settings.keepUndoEntries = n;
+    if (this.plugin._fileOps) this.plugin._fileOps.maxUndoEntries = n;
+    this.plugin.saveSettings(); // backend-only: no UI re-render needed
+  });
+
+
   this.createToggleButton(section, 'Plan mode: type /plan and the AI writes a plan, then waits for your approval before changing anything:', 'planModeAvailable', this.plugin.settings.planModeAvailable);
 },
 
@@ -20584,7 +19994,7 @@ _createReviewCard(container) {
 _createMcpSection(container) {
   const plugin = this.plugin;
   const wrap = container.createDiv({ cls: 'ai-settings-row' });
-  wrap.addClass('aip-s50fbb219');
+  aipClass(wrap, 'aip-s50fbb219');
   aipSet(wrap, 'display', plugin.settings.mcpEnabled ? 'block' : 'none');
 
   const style = (el) => { aipSet(el, 'width', '100%'); aipSet(el, 'boxSizing', 'border-box'); aipSet(el, 'padding', '8px'); aipSet(el, 'marginTop', '4px'); aipSet(el, 'borderRadius', '6px'); el.style.border = '1px solid var(--background-modifier-border)'; aipSet(el, 'backgroundColor', 'var(--background-primary)'); aipSet(el, 'color', 'var(--text-normal)'); return el; };
@@ -20731,7 +20141,7 @@ _createMcpSection(container) {
 _createWebSearchSection(container) {
   const plugin = this.plugin;
   const wrap = container.createDiv({ cls: 'ai-settings-row' });
-  wrap.addClass('aip-s50fbb219');
+  aipClass(wrap, 'aip-s50fbb219');
   aipSet(wrap, 'display', plugin.settings.webSearchEnabled ? 'block' : 'none');
 
   const style = (el) => { aipSet(el, 'width', '100%'); aipSet(el, 'boxSizing', 'border-box'); aipSet(el, 'padding', '8px'); aipSet(el, 'marginTop', '4px'); aipSet(el, 'borderRadius', '6px'); el.style.border = '1px solid var(--background-modifier-border)'; aipSet(el, 'backgroundColor', 'var(--background-primary)'); aipSet(el, 'color', 'var(--text-normal)'); return el; };
@@ -20790,13 +20200,13 @@ _createWebSearchSection(container) {
 _createHooksSection(container) {
   const plugin = this.plugin;
   const wrap = container.createDiv({ cls: 'ai-settings-row' });
-  wrap.addClass('aip-s50fbb219');
+  aipClass(wrap, 'aip-s50fbb219');
   aipSet(wrap, 'display', plugin.settings.hooksEnabled ? 'block' : 'none');
 
   const style = (el) => { aipSet(el, 'padding', '8px'); aipSet(el, 'borderRadius', '6px'); el.style.border = '1px solid var(--background-modifier-border)'; aipSet(el, 'backgroundColor', 'var(--background-primary)'); aipSet(el, 'color', 'var(--text-normal)'); return el; };
   const select = (parent, options, current, onChange) => {
     const el = style(parent.createEl('select'));
-    el.addClass('aip-sa497a967');
+    aipClass(el, 'aip-sa497a967');
     options.forEach(([value, text]) => { const o = el.createEl('option', { value, text }); if (value === current) o.selected = true; });
     el.addEventListener('change', () => onChange(el.value));
     return el;
@@ -20846,12 +20256,12 @@ _createPermissionsSection(container, which) {
   plugin.registerFeatureTools();
 
   const card = container.createDiv({ cls: 'ai-settings-section' });
-  card.addClass('aip-s61b5fc4e');
+  aipClass(card, 'aip-s61b5fc4e');
   const h3 = card.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const icon = h3.createSpan();
   setIcon(icon, 'shield');
-  icon.addClass('aip-s913ec51f');
+  aipClass(icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode(which === 'file' ? 'File Permissions' : which === 'tools' ? 'Tool Permissions' : 'Permissions'));
 
   // Permission mode: one selector, shown on the file card (or on the tools card when file operations are off).
@@ -20895,7 +20305,7 @@ _createPermissionsSection(container, which) {
 
   rows.forEach(r => {
     const row = card.createDiv({ cls: 'ai-settings-row' });
-    row.addClass('aip-s95d2a56f');
+    aipClass(row, 'aip-s95d2a56f');
     row.createEl('label', { text: r.title }).style.display = 'block';
     hint(row.createEl('div'), r.description);
     const select = row.createEl('select');
@@ -20939,12 +20349,12 @@ _createEditingMessageField(container) {
 /** A labelled drop-down bound to a setting. `parse` turns the chosen text into the stored value. */
 _createSelectField(container, label, key, options, fallback, visible = true, parse = null) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-s50fbb219');
+  aipClass(row, 'aip-s50fbb219');
   aipSet(row, 'display', visible ? 'block' : 'none');
   row.createEl('label', { text: label }).style.display = 'block';
 
   const select = row.createEl('select');
-  select.addClass('aip-s9b21dbea');
+  aipClass(select, 'aip-s9b21dbea');
   const current = String(this.plugin.settings[key] === undefined || this.plugin.settings[key] === null || this.plugin.settings[key] === '' ? fallback : this.plugin.settings[key]);
   options.forEach(opt => {
     const el = select.createEl('option', { value: opt.value, text: opt.text });
@@ -20959,26 +20369,26 @@ _createSelectField(container, label, key, options, fallback, visible = true, par
 
 _createAIFolderField(container) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-s50fbb219');
+  aipClass(row, 'aip-s50fbb219');
 
   const labelRow = row.createDiv();
-  labelRow.addClass('aip-sba1d00e0');
+  aipClass(labelRow, 'aip-sba1d00e0');
   labelRow.createEl('label', { text: 'AI Folder:' }).style.fontWeight = '600';
 
   const pickBtn = labelRow.createEl('button', { text: 'Choose folder…' });
-  pickBtn.addClass('aip-s24f21023');
+  aipClass(pickBtn, 'aip-s24f21023');
 
   const current = row.createDiv();
-  current.addClass('aip-sca363e43');
+  aipClass(current, 'aip-sca363e43');
   const showCurrent = () => {
     const path = this.plugin.settings.aiFolder;
-    current.textContent = path || 'Not set';
+    current.textContent = path || '';
     aipSet(current, 'color', path ? 'var(--text-normal)' : 'var(--text-muted)');
   };
   showCurrent();
 
   const hint = row.createEl('p');
-  hint.addClass('aip-sff3b3c9e');
+  aipClass(hint, 'aip-sff3b3c9e');
   hint.textContent =
     'Everything the AI owns lives here: soul.md, memory.md, user.md, Skills, Commands and Agents. ' +
     'Choosing a folder creates what is missing and never changes what exists. Without one, those features stay off.';
@@ -20996,18 +20406,18 @@ _createAIFolderField(container) {
 
 _createExportTemplateField(container) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-s50fbb219');
+  aipClass(row, 'aip-s50fbb219');
 
   const labelRow = row.createDiv();
-  labelRow.addClass('aip-sd879d6f0');
+  aipClass(labelRow, 'aip-sd879d6f0');
 
   labelRow.createEl('label', { text: 'Markdown Export Template:' }).style.fontWeight = '600';
 
   const resetBtn = labelRow.createEl('button', { text: 'Reset to default' });
-  resetBtn.addClass('aip-s7e5da2f5');
+  aipClass(resetBtn, 'aip-s7e5da2f5');
 
   const hint = row.createEl('p');
-  hint.addClass('aip-s7a51ceb');
+  aipClass(hint, 'aip-s7a51ceb');
   hint.innerHTML =
     'Supported tags (case-insensitive): ' +
     '<code>{{title}}</code>, <code>{{system_prompt}}</code>, <code>{{messages}}</code>, ' +
@@ -21019,7 +20429,7 @@ _createExportTemplateField(container) {
   textarea.value       = this.plugin.settings.markdownExportTemplate || '';
   textarea.placeholder = MarkdownTemplateEngine.DEFAULT_TEMPLATE;
   textarea.rows        = 14;
-  textarea.addClass('aip-s3d9e962d');
+  aipClass(textarea, 'aip-s3d9e962d');
 
   textarea.addEventListener('change', (e) => {
     this.plugin.settings.markdownExportTemplate = e.target.value;
@@ -21036,33 +20446,33 @@ showShortcutsSettings(container) {
   container.empty();
   
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.addClass('aip-s61b5fc4e');
+  aipClass(section, 'aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'command');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('Keyboard Shortcuts'));
 
   // Sub-heading that explains the toggle column
   const subHint = section.createDiv();
-  subHint.addClass('aip-s56890b27');
+  aipClass(subHint, 'aip-s56890b27');
   subHint.textContent       = 'Use the toggle on the right to show or hide each item in the ⌘ command menu.';
 
-  this.createShortcutField(section, 'New Conversation:',    'newConversation',    this.plugin.settings.shortcuts.newConversation);
-  this.createShortcutField(section, 'Save Conversation:',   'saveConversation',   this.plugin.settings.shortcuts.saveConversation);
-  this.createShortcutField(section, 'Rename Conversation:', 'renameConversation', this.plugin.settings.shortcuts.renameConversation || 'Ctrl+Shift+R');
-  this.createShortcutField(section, 'Open Settings:',       'settings',           this.plugin.settings.shortcuts.settings);
-  this.createShortcutField(section, 'Open Chat Page:',      'openChatPage',       'Ctrl+Shift+O');
-  this.createShortcutField(section, 'Ask Selection:',       'askSelection',       this.plugin.settings.shortcuts.askSelection  || 'Ctrl+Shift+A');
-  this.createShortcutField(section, 'Edit Selection:',      'editSelection',      this.plugin.settings.shortcuts.editSelection || 'Ctrl+Shift+E');
+  this.createShortcutField(section, 'New Conversation:',    'newConversation');
+  this.createShortcutField(section, 'Save Conversation:',   'saveConversation');
+  this.createShortcutField(section, 'Rename Conversation:', 'renameConversation');
+  this.createShortcutField(section, 'Open Settings:',       'settings');
+  this.createShortcutField(section, 'Open Chat Page:',      'openChatPage');
+  this.createShortcutField(section, 'Ask Selection:',       'askSelection');
+  this.createShortcutField(section, 'Edit Selection:',      'editSelection');
   
   const info = section.createDiv({ cls: 'ai-shortcuts-info' });
-  info.addClass('aip-sd9316806');
+  aipClass(info, 'aip-sd9316806');
   info.createEl('p', { text: 'Shortcuts are set in Obsidian, so they work everywhere and never clash with other plugins. This list shows what is set right now.' });
   const hkBtn = info.createEl('button', { text: 'Open Obsidian Hotkeys settings' });
-  hkBtn.addClass('aip-sa497a967');
+  aipClass(hkBtn, 'aip-sa497a967');
   hkBtn.addEventListener('click', () => this.plugin.openHotkeySettings());
 },
 
@@ -21071,25 +20481,25 @@ showFileAccessSettings(container) {
 
   // ---- Scope section ----
   const scopeSection = container.createDiv({ cls: 'ai-settings-section' });
-  scopeSection.addClass('aip-s61b5fc4e');
+  aipClass(scopeSection, 'aip-s61b5fc4e');
 
   const scopeH3 = scopeSection.createEl('h3');
-  scopeH3.addClass('aip-s61841f17');
+  aipClass(scopeH3, 'aip-s61841f17');
   const scopeIcon = scopeH3.createSpan();
   setIcon(scopeIcon, 'folder-cog');
-  scopeIcon.addClass('aip-s913ec51f');
+  aipClass(scopeIcon, 'aip-s913ec51f');
   scopeH3.appendChild(document.createTextNode('AI File Operations'));
 
   const scopeHint = scopeSection.createEl('p');
-  scopeHint.addClass('aip-s3ee33b37');
+  aipClass(scopeHint, 'aip-s3ee33b37');
   scopeHint.textContent = 'Lets the AI create, edit, copy, move, or rename files in your vault when you explicitly ask it to — for example "save that script as tts.js" or "move my draft into the Projects folder".';
 
   const scopeRow = scopeSection.createDiv({ cls: 'ai-settings-row' });
-  scopeRow.addClass('aip-s50fbb219');
+  aipClass(scopeRow, 'aip-s50fbb219');
   scopeRow.createEl('label', { text: 'Access level:' }).style.display = 'block';
 
   const scopeSelect = scopeRow.createEl('select');
-  scopeSelect.addClass('aip-s9b21dbea');
+  aipClass(scopeSelect, 'aip-s9b21dbea');
 
   [
     { value: 'disabled', text: 'Disabled — the AI cannot touch any files' },
@@ -21103,7 +20513,7 @@ showFileAccessSettings(container) {
   // Allowed paths (restricted mode) — one vault-relative path per line.
   // Anything inside any of these paths is allowed; everything else is rejected.
   const allowedRow = scopeSection.createDiv({ cls: 'ai-settings-row' });
-  allowedRow.addClass('aip-s9370faba');
+  aipClass(allowedRow, 'aip-s9370faba');
   aipSet(allowedRow, 'display', (this.plugin.settings.fileOpsScope === 'restricted') ? 'block' : 'none');
   allowedRow.createEl('label', { text: 'Allowed paths (one per line):' }).style.display = 'block';
 
@@ -21111,20 +20521,20 @@ showFileAccessSettings(container) {
     text: (this.plugin.settings.fileOpsPaths || []).join('\n'),
     attr: { rows: 4, placeholder: 'AI Files\nProjects/Scripts' }
   });
-  allowedTextarea.addClass('aip-s9cf3fa90');
+  aipClass(allowedTextarea, 'aip-s9cf3fa90');
   allowedTextarea.addEventListener('change', (e) => {
     this.plugin.settings.fileOpsPaths = e.target.value.split('\n').map(s => s.trim()).filter(Boolean);
     this.plugin.saveSettings(); // backend-only: no UI re-render needed
   });
 
   const allowedHint = allowedRow.createEl('p');
-  allowedHint.addClass('aip-sb181904c');
+  aipClass(allowedHint, 'aip-sb181904c');
   allowedHint.textContent = 'The AI can create, edit, copy, move, or search anything inside these folders (and their subfolders). Everything else in the vault is off-limits.';
 
   // Excluded paths (full-access mode) — one vault-relative path per line.
   // Everything is allowed except anything inside these paths.
   const excludedRow = scopeSection.createDiv({ cls: 'ai-settings-row' });
-  excludedRow.addClass('aip-sf07ac614');
+  aipClass(excludedRow, 'aip-sf07ac614');
   aipSet(excludedRow, 'display', (this.plugin.settings.fileOpsScope === 'full') ? 'block' : 'none');
   excludedRow.createEl('label', { text: 'Excluded paths (optional, one per line):' }).style.display = 'block';
 
@@ -21132,14 +20542,14 @@ showFileAccessSettings(container) {
     text: (this.plugin.settings.fileOpsExcludedPaths || []).join('\n'),
     attr: { rows: 3, placeholder: 'Private\nFinances/Taxes' }
   });
-  excludedTextarea.addClass('aip-s9cf3fa90');
+  aipClass(excludedTextarea, 'aip-s9cf3fa90');
   excludedTextarea.addEventListener('change', (e) => {
     this.plugin.settings.fileOpsExcludedPaths = e.target.value.split('\n').map(s => s.trim()).filter(Boolean);
     this.plugin.saveSettings(); // backend-only: no UI re-render needed
   });
 
   const excludedHint = excludedRow.createEl('p');
-  excludedHint.addClass('aip-sb181904c');
+  aipClass(excludedHint, 'aip-sb181904c');
   excludedHint.textContent = 'Leave blank to give the AI access to your entire vault. Anything listed here (and its subfolders) will be invisible to it — it won\'t see these files in listings, searches, or reads.';
 
   scopeSelect.addEventListener('change', (e) => {
@@ -21150,8 +20560,9 @@ showFileAccessSettings(container) {
     this.plugin.saveSettings(); // backend-only: no UI re-render needed
   });
 
-  // ── How the AI edits files, where changes are reviewed, undo, auto-accept, preview, tool rounds ──
-  const modeRow = aipRow(scopeSection, 'How the AI edits files:');
+  // ── How the AI edits files ──
+  const editCard = this._settingsCard(container, 'pencil', 'How the AI Edits Files');
+  const modeRow = aipRow(editCard, 'How the AI edits files:');
   aipSelect(modeRow, [
     { value: 'text', text: 'Text markers — works with every model' },
     { value: 'auto', text: 'Auto — built-in file tools when the model supports tools, text markers otherwise' },
@@ -21163,34 +20574,7 @@ showFileAccessSettings(container) {
   });
   modeRow.createEl('p', { text: 'Built-in tools give the AI exact feedback when an edit does not match, so it can correct itself. Every change is still shown for review first.', cls: 'aip-hint' });
 
-  const surfaceRow = aipRow(scopeSection, 'Where AI file changes are reviewed:');
-  aipSelect(surfaceRow, [
-    { value: 'window', text: 'Popup window' },
-    { value: 'tab', text: 'Workspace tab — Obsidian stays usable while you decide (keys: j/k move, a accept, r reject)' }
-  ], this.plugin.settings.reviewSurface || 'window', (v) => {
-    this.plugin.settings.reviewSurface = v;
-    this.plugin.saveSettings(); // backend-only: no UI re-render needed
-  });
-
-  const undoRow = aipRow(scopeSection, 'Undo history (AI file changes kept for “Undo last AI file change”, 1–100):');
-  aipNumber(undoRow, { min: 1, max: 100, value: this.plugin.settings.keepUndoEntries || 20, fallback: 20 }, (n) => {
-    this.plugin.settings.keepUndoEntries = n;
-    if (this.plugin._fileOps) this.plugin._fileOps.maxUndoEntries = n;
-    this.plugin.saveSettings(); // backend-only: no UI re-render needed
-  });
-
-  const autoRow = aipRow(scopeSection, 'Auto-accept folders (one per line). Edits to files inside these folders are applied without the review window; Undo still works:');
-  const autoTextarea = autoRow.createEl('textarea', { text: (this.plugin.settings.autoAcceptFolders || []).join('\n'), cls: 'aip-textarea aip-mono' });
-  autoTextarea.rows = 3;
-  autoTextarea.placeholder = 'Scratch\nDaily Notes';
-  autoTextarea.addEventListener('change', (e) => {
-    this.plugin.settings.autoAcceptFolders = e.target.value.split('\n').map(x => x.trim()).filter(Boolean);
-    this.plugin.saveSettings(); // backend-only: no UI re-render needed
-  });
-
-  this.createToggleButton(scopeSection, 'Preview new files: show a new file for review before it is created:', 'previewNewFiles', this.plugin.settings.previewNewFiles, false);
-
-  const iterRow = aipRow(scopeSection, 'Most tool rounds per reply (2–20). Higher lets the AI fix more failed edits on its own, and costs more:');
+  const iterRow = aipRow(editCard, 'Most tool rounds per reply (2–20). Higher lets the AI fix more failed edits on its own, and costs more:');
   aipNumber(iterRow, { min: 2, max: 20, value: this.plugin.settings.maxToolIterations || 8, fallback: 8 }, (n) => {
     this.plugin.settings.maxToolIterations = n;
     this.plugin.saveSettings(); // backend-only: no UI re-render needed
@@ -21198,12 +20582,12 @@ showFileAccessSettings(container) {
 
   // ── Guidelines injection mode toggle ──────────────────────────────────
   // Mirrors the shortcutsVisible pill pattern: track + thumb + text label.
-  const guidesModeRow = scopeSection.createDiv({ cls: 'ai-settings-row' });
-  guidesModeRow.addClass('aip-sc9bd113b');
+  const guidesModeRow = editCard.createDiv({ cls: 'ai-settings-row' });
+  aipClass(guidesModeRow, 'aip-sc9bd113b');
 
   // Top line: label + pill toggle
   const guidesTopLine = guidesModeRow.createDiv();
-  guidesTopLine.addClass('aip-sb1af387d');
+  aipClass(guidesTopLine, 'aip-sb1af387d');
 
   guidesTopLine.createEl('label', { text: 'Guidelines injection' }).style.fontWeight = '600';
 
@@ -21211,17 +20595,17 @@ showFileAccessSettings(container) {
   const _guidesModeIsAlways = (this.plugin.settings.fileOpsGuidelinesMode || 'on-demand') === 'always';
 
   const guidesPill = guidesTopLine.createDiv({ cls: 'ai-shortcut-vis-pill' });
-  guidesPill.addClass('aip-sf83b711b');
+  aipClass(guidesPill, 'aip-sf83b711b');
   guidesPill.title            = 'Choose when file-operation guidelines are sent to the AI';
 
   const guidesLabel = guidesPill.createSpan();
-  guidesLabel.addClass('aip-s51989dc4');
+  aipClass(guidesLabel, 'aip-s51989dc4');
 
   const guidesTrack = guidesPill.createDiv({ cls: 'ai-toggle-track' });
-  guidesTrack.addClass('aip-sdfda42c8');
+  aipClass(guidesTrack, 'aip-sdfda42c8');
 
   const guidesThumb = guidesTrack.createDiv({ cls: 'ai-toggle-thumb' });
-  guidesThumb.addClass('aip-s4391f36');
+  aipClass(guidesThumb, 'aip-s4391f36');
 
   const applyGuidesModeState = (isAlways) => {
     aipSet(guidesTrack, 'background', isAlways
@@ -21245,7 +20629,7 @@ showFileAccessSettings(container) {
 
   // Description shown below the toggle
   const guidesHint = guidesModeRow.createEl('p');
-  guidesHint.addClass('aip-s8fb07241');
+  aipClass(guidesHint, 'aip-s8fb07241');
   guidesHint.textContent = [
     'Always — file-operation guidelines (scope rules, syntax, file handling principles) are prepended to',
     'every message. Zero extra latency; higher token cost per turn.',
@@ -21256,26 +20640,27 @@ showFileAccessSettings(container) {
     'Keeps context lean on conversational turns at the cost of one small round-trip.'
   ].join(' ');
 
+
   // ---- File handling principles section ----
   const principlesSection = container.createDiv({ cls: 'ai-settings-section' });
-  principlesSection.addClass('aip-s61b5fc4e');
+  aipClass(principlesSection, 'aip-s61b5fc4e');
 
   const principlesH3 = principlesSection.createEl('h3');
-  principlesH3.addClass('aip-s61841f17');
+  aipClass(principlesH3, 'aip-s61841f17');
   const principlesIcon = principlesH3.createSpan();
   setIcon(principlesIcon, 'file-cog');
-  principlesIcon.addClass('aip-s913ec51f');
+  aipClass(principlesIcon, 'aip-s913ec51f');
   principlesH3.appendChild(document.createTextNode('File handling principles'));
 
   const principlesHint = principlesSection.createEl('p');
-  principlesHint.addClass('aip-s3ee33b37');
+  aipClass(principlesHint, 'aip-s3ee33b37');
   principlesHint.textContent = 'Read by the AI before any file operation. Use it to describe how you want files created, named, organized, and handled.';
 
   const principlesTextarea = principlesSection.createEl('textarea', {
     text: this.plugin.settings.fileHandlingPrinciples?.trim() ? this.plugin.settings.fileHandlingPrinciples : DEFAULT_FILE_HANDLING_PRINCIPLES,
     rows: 10
   });
-  principlesTextarea.addClass('aip-sddf5577f');
+  aipClass(principlesTextarea, 'aip-sddf5577f');
   principlesTextarea.addEventListener('change', (e) => {
     this.plugin.settings.fileHandlingPrinciples = e.target.value;
     this.plugin.saveSettings();
@@ -21289,13 +20674,13 @@ showNamingSettings(container) {
   container.empty();
   
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.addClass('aip-s61b5fc4e');
+  aipClass(section, 'aip-s61b5fc4e');
   
   const h3 = section.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'type');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('Auto-Naming Settings'));
   
   // Auto-naming toggle
@@ -21303,16 +20688,16 @@ showNamingSettings(container) {
   
   // Model and Provider Inline Settings
   const modelSection = section.createDiv({ cls: 'ai-settings-subsection' });
-  modelSection.addClass('aip-s4fdaef59');
+  aipClass(modelSection, 'aip-s4fdaef59');
 
   // Provider Selection
   const providerWrap = modelSection.createDiv();
-  providerWrap.addClass('aip-sab00d7b6');
+  aipClass(providerWrap, 'aip-sab00d7b6');
   const providerLabel = providerWrap.createEl('div', { text: 'Naming Provider', cls: 'ai-settings-label' });
-  providerLabel.addClass('aip-s6fdd54ad');
+  aipClass(providerLabel, 'aip-s6fdd54ad');
 
   const providerSelect = providerWrap.createEl('select');
-  providerSelect.addClass('aip-s6c23d4a1');
+  aipClass(providerSelect, 'aip-s6c23d4a1');
 
   const providers = [
     { value: 'default', text: 'Default (Use Active Provider)' },
@@ -21336,13 +20721,13 @@ showNamingSettings(container) {
   // Model Input Field — hidden when provider is 'default' (active provider owns the model)
   const modelWrap = modelSection.createDiv();
   const modelLabel = modelWrap.createEl('div', { text: 'Naming Model Name', cls: 'ai-settings-label' });
-  modelLabel.addClass('aip-s6fdd54ad');
+  aipClass(modelLabel, 'aip-s6fdd54ad');
 
   const modelInput = modelWrap.createEl('input', { type: 'text' });
-  modelInput.addClass('aip-s59d2421c');
+  aipClass(modelInput, 'aip-s59d2421c');
 
   const modelHint = modelWrap.createEl('div', { text: "Leave empty to use the provider's configured model." });
-  modelHint.addClass('aip-sc109ecfc');
+  aipClass(modelHint, 'aip-sc109ecfc');
 
   // Dynamic Placeholder + value updates — keyed per provider
   const PROVIDER_DEFAULTS = {
@@ -21377,22 +20762,22 @@ showNamingSettings(container) {
 
   // Naming Prompt Template (Inline Textarea)
   const promptSection = section.createDiv({ cls: 'ai-settings-subsection' });
-  promptSection.addClass('aip-s4fdaef59');
+  aipClass(promptSection, 'aip-s4fdaef59');
 
   const promptLabelWrap = promptSection.createDiv();
   const promptLabelEl = promptLabelWrap.createEl('div', {
     text: 'Naming Prompt Template',
     cls: 'ai-settings-label'
   });
-  promptLabelEl.addClass('aip-seb77a873');
+  aipClass(promptLabelEl, 'aip-seb77a873');
   
   const promptDescEl = promptLabelWrap.createEl('div', {
     text: 'Customise the instructions used for auto-naming. The user message is inserted automatically — optionally use {{message}} to control exactly where it appears.'
   });
-  promptDescEl.addClass('aip-s6a83cb6b');
+  aipClass(promptDescEl, 'aip-s6a83cb6b');
 
   const promptTextarea = promptSection.createEl('textarea');
-  promptTextarea.addClass('aip-sbd183472');
+  aipClass(promptTextarea, 'aip-sbd183472');
   
   const defaultPrompt = 'Based on this first message, generate a very short, concise title (maximum 5-6 words) for a conversation. The title should capture the main topic or intent. Return ONLY the title, no quotes, no explanations, no extra text.\n\nFirst message: "{{message}}"\n\nConversation title:';
   promptTextarea.value = this.plugin.settings.namingPromptTemplate || defaultPrompt;
@@ -21418,33 +20803,33 @@ showNamingSettings(container) {
   
   // Preview section
   const previewSection = section.createDiv({ cls: 'ai-settings-subsection' });
-  previewSection.addClass('aip-s4fdaef59');
+  aipClass(previewSection, 'aip-s4fdaef59');
   
   const previewLabel = previewSection.createEl('div', { 
     text: 'Preview:',
     cls: 'ai-settings-label'
   });
-  previewLabel.addClass('aip-se808d797');
+  aipClass(previewLabel, 'aip-se808d797');
   
   const previewInput = previewSection.createEl('input', {
     type: 'text',
     placeholder: 'Enter a sample message to test naming...',
     cls: 'ai-naming-preview-input'
   });
-  previewInput.addClass('aip-s80362396');
+  aipClass(previewInput, 'aip-s80362396');
   
   const previewBtn = previewSection.createEl('button', { cls: 'ai-preview-btn' });
   const previewIcon = previewBtn.createSpan();
   setIcon(previewIcon, 'play');
-  previewIcon.addClass('aip-s417908ef');
+  aipClass(previewIcon, 'aip-s417908ef');
   const previewText = previewBtn.createSpan();
   previewText.textContent = 'Test Naming';
-  previewText.addClass('aip-s5f8df685');
+  aipClass(previewText, 'aip-s5f8df685');
   
-  previewBtn.addClass('aip-s98e095ab');
+  aipClass(previewBtn, 'aip-s98e095ab');
   
   const previewResult = previewSection.createDiv({ cls: 'ai-preview-result' });
-  previewResult.addClass('aip-sf3d5488a');
+  aipClass(previewResult, 'aip-sf3d5488a');
   aipSet(previewResult, 'display', 'none');
   
   previewBtn.addEventListener('click', async () => {
@@ -21528,29 +20913,29 @@ const allSessions = this.plugin._sessionManager.getAllSessions({ excludeTemporar
 const needsNaming = this.plugin._sessionManager.getSessionsNeedingNaming();
 
 const statsRow = section.createDiv({ cls: 'ai-stats-row' });
-statsRow.addClass('aip-s953317a3');
+aipClass(statsRow, 'aip-s953317a3');
 
 const statsText = statsRow.createDiv({ cls: 'ai-stats-text' });
-statsText.addClass('aip-sb37d55e2');
+aipClass(statsText, 'aip-sb37d55e2');
 
 const totalStat = statsText.createDiv({ cls: 'ai-stat' });
 totalStat.innerHTML = `<strong>Total:</strong> ${allSessions.length}`;
-totalStat.addClass('aip-sf3c136e');
+aipClass(totalStat, 'aip-sf3c136e');
 
 const namingStat = statsText.createDiv({ cls: 'ai-stat' });
 namingStat.innerHTML = `<strong>Need Naming:</strong> ${needsNaming.length}`;
-namingStat.addClass('aip-sf3c136e');
+aipClass(namingStat, 'aip-sf3c136e');
 
 // Optional Name All button (only shows if there are conversations needing naming)
 if (needsNaming.length > 0) {
   const nameAllBtn = statsRow.createEl('button', { cls: 'ai-name-all-btn' });
   const nameIcon = nameAllBtn.createSpan();
   setIcon(nameIcon, 'type');
-  nameIcon.addClass('aip-s7c38c9cb');
+  aipClass(nameIcon, 'aip-s7c38c9cb');
   const nameText = nameAllBtn.createSpan();
   nameText.textContent = 'Name All';
   
-  nameAllBtn.addClass('aip-s84b51dc0');
+  aipClass(nameAllBtn, 'aip-s84b51dc0');
   
   nameAllBtn.addEventListener('click', async () => {
     nameAllBtn.disabled = true;
@@ -21593,7 +20978,7 @@ if (needsNaming.length > 0) {
 
 // Conversation List
 const sessionList = section.createDiv({ cls: 'ai-session-list' });
-sessionList.addClass('aip-s3ced8309');
+aipClass(sessionList, 'aip-s3ced8309');
 
 const sessions = this.plugin._sessionManager.getAllSessions({ excludeTemporary: true });
 
@@ -21602,13 +20987,13 @@ if (sessions.length === 0) {
     cls: 'ai-empty-sessions',
     text: 'No conversations yet'
   });
-  emptyMsg.addClass('aip-sffc751b2');
+  aipClass(emptyMsg, 'aip-sffc751b2');
 } else {
   sessions.forEach(session => {
     const sessionRow = sessionList.createDiv({ 
       cls: `ai-session-row ${this.plugin._sessionManager.activeId === session.id ? 'active' : ''}` 
     });
-    sessionRow.addClass('aip-sfe7341c6');
+    aipClass(sessionRow, 'aip-sfe7341c6');
     aipSet(sessionRow, 'backgroundColor', 'var(--background-secondary)');
     sessionRow.style.border = '1px solid var(--background-modifier-border)';
     
@@ -21619,31 +21004,31 @@ if (sessions.length === 0) {
     
     // Session info
     const sessionInfo = sessionRow.createDiv({ cls: 'ai-session-info' });
-    sessionInfo.addClass('aip-sddfb4a8a');
+    aipClass(sessionInfo, 'aip-sddfb4a8a');
     
     const nameSpan = sessionInfo.createEl('div', { cls: 'ai-session-name' });
     nameSpan.textContent = session.name;
-    nameSpan.addClass('aip-sdfd7379c');
+    aipClass(nameSpan, 'aip-sdfd7379c');
     
     const messageCount = sessionInfo.createEl('div', { 
       cls: 'ai-session-count',
       text: `${session.messages.length} message${session.messages.length !== 1 ? 's' : ''}` 
     });
-    messageCount.addClass('aip-s7fca1955');
+    aipClass(messageCount, 'aip-s7fca1955');
     
     // Session actions
     const sessionActions = sessionRow.createDiv({ cls: 'ai-session-actions' });
-    sessionActions.addClass('aip-sc325298c');
+    aipClass(sessionActions, 'aip-sc325298c');
     
     // Copy button
     const duplicateBtn = sessionActions.createEl('button', { cls: 'ai-session-action-btn duplicate' });
     const duplicateIcon = duplicateBtn.createSpan();
-    duplicateIcon.addClass('aip-s93d6e909');
+    aipClass(duplicateIcon, 'aip-s93d6e909');
     const duplicateText = duplicateBtn.createSpan();
     duplicateText.textContent = 'duplicate';
-    duplicateText.addClass('aip-s5f8df685');
+    aipClass(duplicateText, 'aip-s5f8df685');
     
-    duplicateBtn.addClass('aip-sa682425e');
+    aipClass(duplicateBtn, 'aip-sa682425e');
     
     duplicateBtn.addEventListener('click', () => {
       new PromptModal(this.plugin.app, {
@@ -21668,7 +21053,7 @@ if (sessions.length === 0) {
       text: 'Activate',
       cls: 'ai-session-action-btn'
     });
-    switchBtn.addClass('aip-sa682425e');
+    aipClass(switchBtn, 'aip-sa682425e');
     
     switchBtn.addEventListener('click', () => {
       this.plugin._sessionManager.switchTo(session.id);
@@ -21683,7 +21068,7 @@ if (sessions.length === 0) {
       text: 'Delete',
       cls: 'ai-session-action-btn delete'
     });
-    deleteBtn.addClass('aip-s6005fbe4');
+    aipClass(deleteBtn, 'aip-s6005fbe4');
     
     deleteBtn.addEventListener('click', () => {
       new ConfirmModal(this.plugin.app, {
@@ -21705,12 +21090,12 @@ if (sessions.length === 0) {
     const saveBtn = sessionActions.createEl('button', { cls: 'ai-session-action-btn save' });
     const saveIcon = saveBtn.createSpan();
     setIcon(saveIcon, 'save');
-    saveIcon.addClass('aip-s93d6e909');
+    aipClass(saveIcon, 'aip-s93d6e909');
     const saveText = saveBtn.createSpan();
     saveText.textContent = 'Save';
-    saveText.addClass('aip-s5f8df685');
+    aipClass(saveText, 'aip-s5f8df685');
     
-    saveBtn.addClass('aip-sa2d9b05e');
+    aipClass(saveBtn, 'aip-sa2d9b05e');
     
     saveBtn.addEventListener('click', async () => {
       await this.saveConversationToFile(session);
@@ -21721,24 +21106,24 @@ if (sessions.length === 0) {
 
 // New conversation section
 const newSessionSection = section.createDiv({ cls: 'ai-new-session-section' });
-newSessionSection.addClass('aip-s4e3f4481');
+aipClass(newSessionSection, 'aip-s4e3f4481');
 
 const newSessionInput = newSessionSection.createEl('input', {
   type: 'text',
   placeholder: 'New conversation name (leave empty for auto-name)',
   cls: 'ai-new-session-input'
 });
-newSessionInput.addClass('aip-s14a99774');
+aipClass(newSessionInput, 'aip-s14a99774');
 
 const newSessionBtn = newSessionSection.createEl('button', { cls: 'ai-new-session-btn' });
 const newIcon = newSessionBtn.createSpan();
 setIcon(newIcon, 'plus');
-newIcon.addClass('aip-s417908ef');
+aipClass(newIcon, 'aip-s417908ef');
 const newText = newSessionBtn.createSpan();
 newText.textContent = 'New Conversation';
-newText.addClass('aip-s5f8df685');
+aipClass(newText, 'aip-s5f8df685');
 
-newSessionBtn.addClass('aip-s10903dea');
+aipClass(newSessionBtn, 'aip-s10903dea');
 
 newSessionBtn.addEventListener('click', () => {
   const name = newSessionInput.value.trim();
@@ -21767,18 +21152,18 @@ newSessionBtn.addEventListener('click', () => {
 
 // Bottom buttons row
 const bottomButtonsRow = section.createDiv({ cls: 'ai-bottom-buttons-row' });
-bottomButtonsRow.addClass('aip-s11cb9425');
+aipClass(bottomButtonsRow, 'aip-s11cb9425');
 
 // Delete All button
 const clearAllBtn = bottomButtonsRow.createEl('button', { cls: 'ai-clear-all-btn' });
 const clearIcon = clearAllBtn.createSpan();
 setIcon(clearIcon, 'trash-2');
-clearIcon.addClass('aip-s417908ef');
+aipClass(clearIcon, 'aip-s417908ef');
 const clearText = clearAllBtn.createSpan();
 clearText.textContent = 'Delete All Conversations';
-clearText.addClass('aip-s5f8df685');
+aipClass(clearText, 'aip-s5f8df685');
 
-clearAllBtn.addClass('aip-s137039ad');
+aipClass(clearAllBtn, 'aip-s137039ad');
 
 clearAllBtn.addEventListener('click', () => {
   new ConfirmModal(this.plugin.app, {
@@ -21801,12 +21186,12 @@ clearAllBtn.addEventListener('click', () => {
 const exportAllBtn = bottomButtonsRow.createEl('button', { cls: 'ai-export-all-btn' });
 const exportIcon = exportAllBtn.createSpan();
 setIcon(exportIcon, 'download');
-exportIcon.addClass('aip-s417908ef');
+aipClass(exportIcon, 'aip-s417908ef');
 const exportText = exportAllBtn.createSpan();
 exportText.textContent = 'Export All';
-exportText.addClass('aip-s5f8df685');
+aipClass(exportText, 'aip-s5f8df685');
 
-exportAllBtn.addClass('aip-sd161c22f');
+aipClass(exportAllBtn, 'aip-sd161c22f');
 
 exportAllBtn.addEventListener('click', async () => {
   const sessions = this.plugin._sessionManager.getAllSessions({ excludeTemporary: true });
@@ -21856,10 +21241,10 @@ async saveConversationToFile(session) {
     // Interactive notification with an "Open Note" button
     const frag = document.createDocumentFragment();
     const container = frag.createDiv();
-    container.addClass('aip-sdc7a3353');
+    aipClass(container, 'aip-sdc7a3353');
     container.createSpan({ text: `✓ Saved: ${file.name}` });
     const btn = container.createEl('button', { text: 'Open Note', cls: 'mod-cta' });
-    btn.addClass('aip-s62a43c2a');
+    aipClass(btn, 'aip-s62a43c2a');
     btn.addEventListener('click', () => this.plugin.app.workspace.getLeaf(true).openFile(file));
     new Notice(frag, 15000);
   } catch (error) {
@@ -21880,7 +21265,7 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
   // ── Outer row holding both buttons ──────────────────────────────────────
   const row = container.createDiv({ cls: 'ai-provider-action-row' });
-  row.addClass('aip-s95bc3d88');
+  aipClass(row, 'aip-s95bc3d88');
 
   // ── IMG button ──────────────────────────────────────────────────────────
   const imgBtn = row.createEl('button', { cls: 'ai-img-cap-btn' });
@@ -21894,11 +21279,11 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
     const iconSpan = imgBtn.createSpan();
     setIcon(iconSpan, 'image');
-    iconSpan.addClass('aip-sc6a74ec8');
+    aipClass(iconSpan, 'aip-sc6a74ec8');
 
     const label = imgBtn.createSpan();
     label.textContent        = 'IMG';
-    label.addClass('aip-s2e3ea01a');
+    aipClass(label, 'aip-s2e3ea01a');
 
     const chevron = imgBtn.createSpan();
     chevron.textContent        = ' ▾';
@@ -21938,7 +21323,7 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
     // Position dropdown below the IMG button
     dropdown = document.body.createDiv({ cls: 'ai-img-cap-dropdown' });
-    dropdown.addClass('aip-s746997be');
+    aipClass(dropdown, 'aip-s746997be');
 
     // Position it below the button
     const rect = imgBtn.getBoundingClientRect();
@@ -21947,17 +21332,17 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
     // Header
     const header = dropdown.createDiv();
-    header.addClass('aip-sc9f990ff');
+    aipClass(header, 'aip-sc9f990ff');
     header.textContent = 'Image Capabilities';
 
     const makeCap = (label, capKey, icon) => {
       const item = dropdown.createDiv({ cls: 'ai-img-cap-item' });
-      item.addClass('aip-s7d8bf866');
+      aipClass(item, 'aip-s7d8bf866');
       item.style.border      = '1px solid var(--background-modifier-border)';
       aipSet(item, 'background', 'var(--background-secondary)');
 
       const cb = item.createEl('input', { type: 'checkbox' });
-      cb.addClass('aip-sc84f2dfc');
+      aipClass(cb, 'aip-sc84f2dfc');
 
       // Ensure nested settings object exists
       if (!this.plugin.settings.imageCapabilities) this.plugin.settings.imageCapabilities = {};
@@ -21967,12 +21352,12 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
       cb.checked = !!this.plugin.settings.imageCapabilities[providerKey][capKey];
 
       const iconSpan = item.createSpan();
-      iconSpan.addClass('aip-s6662617f');
+      aipClass(iconSpan, 'aip-s6662617f');
       setIcon(iconSpan, icon);
 
       const txt = item.createSpan();
       txt.textContent  = label;
-      txt.addClass('aip-s75ef930');
+      aipClass(txt, 'aip-s75ef930');
       aipSet(txt, 'color', 'var(--text-normal)');
 
       const updateItem = () => {
@@ -22017,11 +21402,11 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
     const iconSpan = streamBtn.createSpan();
     setIcon(iconSpan, 'activity');
-    iconSpan.addClass('aip-sc6a74ec8');
+    aipClass(iconSpan, 'aip-sc6a74ec8');
 
     const label = streamBtn.createSpan();
     label.textContent        = 'Stream';
-    label.addClass('aip-s2e3ea01a');
+    aipClass(label, 'aip-s2e3ea01a');
 
     streamBtn.style.borderColor = isEnabled
       ? 'var(--interactive-accent)'
@@ -22054,16 +21439,16 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
   // ── Test Connection button ──────────────────────────────────────────────
   const btn = row.createEl('button', { cls: 'ai-test-btn' });
-  btn.addClass('aip-s791d2939');
+  aipClass(btn, 'aip-s791d2939');
 
   const renderBtnContent = () => {
     btn.empty();
     const icon = btn.createSpan();
     setIcon(icon, 'refresh-cw');
-    icon.addClass('aip-s417908ef');
+    aipClass(icon, 'aip-s417908ef');
     const text = btn.createSpan();
     text.textContent        = 'Test Connection';
-    text.addClass('aip-s5f8df685');
+    aipClass(text, 'aip-s5f8df685');
   };
   renderBtnContent();
 
@@ -22087,7 +21472,7 @@ createTestConnectionButton(container, providerFactory, providerKey = 'local') {
 
 createInputField(container, label, key, value, type = 'text', placeholder = '') {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-s50fbb219');
+  aipClass(row, 'aip-s50fbb219');
   
   row.createEl('label', { text: label }).style.display = 'block';
   
@@ -22096,7 +21481,7 @@ createInputField(container, label, key, value, type = 'text', placeholder = '') 
     value: value,
     placeholder: placeholder
   });
-  input.addClass('aip-s5a1bb1f');
+  aipClass(input, 'aip-s5a1bb1f');
   
   input.addEventListener('change', (e) => {
     this.plugin.settings[key] = type === 'number' ? parseInt(e.target.value) : e.target.value;
@@ -22122,7 +21507,7 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
 
   // ── Suggestion panel ────────────────────────────────────────────────
   const panel = row.createDiv({ cls: 'ai-model-suggestions' });
-  panel.addClass('aip-s13a32aea');
+  aipClass(panel, 'aip-s13a32aea');
   aipSet(panel, 'display', 'none');
 
   const hidePanel = () => { aipSet(panel, 'display', 'none'); };
@@ -22140,9 +21525,9 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
       const friendly = this.plugin.modelCatalog.nameFor(providerId, m);
       if (friendly) {
         const nm = item.createSpan({ text: `  ·  ${friendly}` });
-        nm.addClass('aip-s12976d99');
+        aipClass(nm, 'aip-s12976d99');
       }
-      item.addClass('aip-sa89f536d');
+      aipClass(item, 'aip-sa89f536d');
       aipSet(item, 'color', 'var(--text-normal)');
       if (m === input.value) { aipSet(item, 'color', 'var(--text-accent)'); aipSet(item, 'fontWeight', '600'); }
       item.addEventListener('mouseenter', () => { aipSet(item, 'background', 'var(--background-secondary)'); });
@@ -22163,13 +21548,13 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
 
   // ── Status line + manual refresh ────────────────────────────────────
   const bar = row.createDiv();
-  bar.addClass('aip-sed5dd7d6');
+  aipClass(bar, 'aip-sed5dd7d6');
 
   const refreshBtn = bar.createEl('button', { text: '↻ Fetch available models' });
-  refreshBtn.addClass('aip-s92aabdd3');
+  aipClass(refreshBtn, 'aip-s92aabdd3');
 
   const status = bar.createSpan();
-  status.addClass('aip-s51989dc4');
+  aipClass(status, 'aip-s51989dc4');
   aipSet(status, 'color', 'var(--text-muted)');
 
   const setStatus = (text, isError = false) => {
@@ -22258,7 +21643,7 @@ createModelField(container, label, key, placeholder, providerId, triggerInputs =
 createReasoningField(container, providerId, modelInput) {
   const DEFAULT_LABEL = 'Default (not sent — provider decides)';
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-s50fbb219');
+  aipClass(row, 'aip-s50fbb219');
 
   row.createEl('label', { text: 'Reasoning effort:' }).style.display = 'block';
 
@@ -22266,17 +21651,17 @@ createReasoningField(container, providerId, modelInput) {
   const trigger = row.createDiv();
   trigger.setAttribute('role', 'button');
   trigger.setAttribute('tabindex', '0');
-  trigger.addClass('aip-sa4696d3');
+  aipClass(trigger, 'aip-sa4696d3');
   trigger.style.border          = '1px solid var(--background-modifier-border)';
   aipSet(trigger, 'cursor', 'pointer');
 
   const triggerText = trigger.createSpan();
   const chevron = trigger.createSpan();
-  chevron.addClass('aip-s27047b4');
+  aipClass(chevron, 'aip-s27047b4');
   setIcon(chevron, 'chevron-down');
 
   const hint = row.createDiv();
-  hint.addClass('aip-s7a6e02d0');
+  aipClass(hint, 'aip-s7a6e02d0');
 
   const state = { values: [], current: '' };
   let menu = null;
@@ -22310,7 +21695,7 @@ createReasoningField(container, providerId, modelInput) {
 
     // Same look as the plugin's other floating menus
     menu = document.body.createDiv({ cls: 'ai-reasoning-menu' });
-    menu.addClass('aip-s78644bcf');
+    aipClass(menu, 'aip-s78644bcf');
     aipSet(menu, 'left', `${rect.left}px`);
     aipSet(menu, 'width', `${rect.width}px`);
 
@@ -22322,7 +21707,7 @@ createReasoningField(container, providerId, modelInput) {
     const addItem = (value, label) => {
       const selected = value === state.current;
       const item = menu.createDiv();
-      item.addClass('aip-se16be720');
+      aipClass(item, 'aip-se16be720');
       aipSet(item, 'color', selected ? 'var(--text-accent)' : 'var(--text-normal)');
       aipSet(item, 'fontWeight', selected ? '600' : '400');
       item.createSpan({ text: label });
@@ -22392,13 +21777,13 @@ createReasoningField(container, providerId, modelInput) {
   return render;
 },
 
-createShortcutField(container, label, visKey, value) {
+createShortcutField(container, label, visKey) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-sbed6f02c');
+  aipClass(row, 'aip-sbed6f02c');
 
   // ── Top line: label + visibility toggle ─────────────────────────────
   const topLine = row.createDiv();
-  topLine.addClass('aip-sb1af387d');
+  aipClass(topLine, 'aip-sb1af387d');
 
   topLine.createEl('label', { text: label }).style.fontWeight = '600';
 
@@ -22406,18 +21791,18 @@ createShortcutField(container, label, visKey, value) {
   const isVisible = (this.plugin.settings.shortcutsVisible ?? {})[visKey] !== false;
 
   const pill = topLine.createDiv({ cls: 'ai-shortcut-vis-pill' });
-  pill.addClass('aip-sf83b711b');
+  aipClass(pill, 'aip-sf83b711b');
   pill.title                 = 'Show or hide this item in the ⌘ command menu';
 
   const pillLabel = pill.createSpan();
-  pillLabel.addClass('aip-s51989dc4');
+  aipClass(pillLabel, 'aip-s51989dc4');
   aipSet(pillLabel, 'color', 'var(--text-muted)');
 
   const track = pill.createDiv({ cls: 'ai-toggle-track' });
-  track.addClass('aip-sdfda42c8');
+  aipClass(track, 'aip-sdfda42c8');
 
   const thumb = track.createDiv({ cls: 'ai-toggle-thumb' });
-  thumb.addClass('aip-s4391f36');
+  aipClass(thumb, 'aip-s4391f36');
 
   const applyToggleState = (on) => {
     aipSet(track, 'background', on ? 'var(--interactive-accent)' : 'var(--background-modifier-border)');
@@ -22442,20 +21827,20 @@ createShortcutField(container, label, visKey, value) {
   const cmdId = SHORTCUT_COMMANDS[visKey];
   const real = cmdId ? this.plugin.commandHotkeyLabel(cmdId) : '';
   const line = row.createDiv({ text: cmdId ? (real ? `Shortcut: ${real}` : 'No shortcut set') : 'Open from the ⌘ menu (no shortcut)' });
-  line.addClass('aip-sa40129ef');
+  aipClass(line, 'aip-sa40129ef');
   aipSet(line, 'color', real ? 'var(--text-normal)' : 'var(--text-muted)');
 },
 
 createSliderField(container, label, key, value, min, max, step) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-s50fbb219');
+  aipClass(row, 'aip-s50fbb219');
   
   const labelRow = row.createDiv({ style: 'display: flex; justify-content: space-between;' });
   labelRow.createEl('label', { text: label });
   // Display integers without a trailing .0 when the step is a whole number
   const displayValue = (step % 1 === 0) ? String(Math.round(value)) : String(value);
   const valueSpan = labelRow.createEl('span', { text: displayValue, cls: 'ai-slider-value' });
-  valueSpan.addClass('aip-s8a80878f');
+  aipClass(valueSpan, 'aip-s8a80878f');
   
   const slider = row.createEl('input', {
     type: 'range',
@@ -22466,7 +21851,7 @@ createSliderField(container, label, key, value, min, max, step) {
       step: step
     }
   });
-  slider.addClass('aip-s5e07b633');
+  aipClass(slider, 'aip-s5e07b633');
   
   slider.addEventListener('input', (e) => {
     const val = parseFloat(e.target.value);
@@ -22480,16 +21865,16 @@ createSliderField(container, label, key, value, min, max, step) {
 
 createToggleButton(container, label, key, checked, quiet = false, onChange = null) {
   const row = container.createDiv({ cls: 'ai-settings-row toggle-row' });
-  row.addClass('aip-s2a47d3d1');
+  aipClass(row, 'aip-s2a47d3d1');
 
   const labelEl = row.createEl('label', { text: label });
-  labelEl.addClass('aip-se99feaf4');
+  aipClass(labelEl, 'aip-se99feaf4');
 
   const toggleTrack = row.createDiv({ cls: 'ai-toggle-track' });
-  toggleTrack.addClass('aip-se57cc6b');
+  aipClass(toggleTrack, 'aip-se57cc6b');
 
   const toggleThumb = toggleTrack.createDiv({ cls: 'ai-toggle-thumb' });
-  toggleThumb.addClass('aip-sccc2e24e');
+  aipClass(toggleThumb, 'aip-sccc2e24e');
 
   const updateToggleUI = (isSwitchedOn) => {
     if (isSwitchedOn) {
@@ -22527,7 +21912,7 @@ createToggleButton(container, label, key, checked, quiet = false, onChange = nul
 
 createInputPositionSelector(container) {
   const row = container.createDiv({ cls: 'ai-settings-row' });
-  row.addClass('aip-sd8214a8d');
+  aipClass(row, 'aip-sd8214a8d');
 
   // Label
   const label = row.createEl('label', { text: 'Input Field Position:' });
@@ -22536,17 +21921,17 @@ createInputPositionSelector(container) {
   const isTop = this.plugin.settings.inputPosition === 'top';
 
   const pill = row.createDiv({ cls: 'ai-shortcut-vis-pill' });
-  pill.addClass('aip-sf83b711b');
+  aipClass(pill, 'aip-sf83b711b');
 
   const pillLabel = pill.createSpan();
-  pillLabel.addClass('aip-s51989dc4');
+  aipClass(pillLabel, 'aip-s51989dc4');
   aipSet(pillLabel, 'color', 'var(--text-muted)');
 
   const track = pill.createDiv({ cls: 'ai-toggle-track' });
-  track.addClass('aip-sdfda42c8');
+  aipClass(track, 'aip-sdfda42c8');
 
   const thumb = track.createDiv({ cls: 'ai-toggle-thumb' });
-  thumb.addClass('aip-s4391f36');
+  aipClass(thumb, 'aip-s4391f36');
 
   const applyToggleState = (topActive) => {
     aipSet(track, 'background', topActive ? 'var(--interactive-accent)' : 'var(--background-modifier-border)');
@@ -22601,14 +21986,14 @@ showToggleButtonSettings(container) {
   };
 
   const section = container.createDiv({ cls: 'ai-settings-section' });
-  section.addClass('aip-s61b5fc4e');
+  aipClass(section, 'aip-s61b5fc4e');
 
   // ── Header ──────────────────────────────────────────────────────────────
   const h3 = section.createEl('h3');
-  h3.addClass('aip-s61841f17');
+  aipClass(h3, 'aip-s61841f17');
   const h3Icon = h3.createSpan();
   setIcon(h3Icon, 'repeat');
-  h3Icon.addClass('aip-s913ec51f');
+  aipClass(h3Icon, 'aip-s913ec51f');
   h3.appendChild(document.createTextNode('Toggle Button States'));
 
   // ── Per-state editor ─────────────────────────────────────────────────────
@@ -22623,25 +22008,25 @@ showToggleButtonSettings(container) {
       const isActive   = (this.plugin.settings.toggleStateIndex ?? 0) === idx;
 
       const card = statesWrap.createDiv({ cls: 'ai-toggle-state-card' });
-      card.addClass('aip-saa072acf');
+      aipClass(card, 'aip-saa072acf');
 
       // ── Card header ──────────────────────────────────────────────────────
       const cardHeader = card.createDiv();
-      cardHeader.addClass('aip-s7698c5bf');
+      aipClass(cardHeader, 'aip-s7698c5bf');
 
       const stateTitle = cardHeader.createEl('strong', {
         text: `${ORDINALS[idx] ?? `State ${idx + 1}`} state${isOptional ? ' (optional)' : ''}`
       });
-      stateTitle.addClass('aip-sf3c136e');
+      aipClass(stateTitle, 'aip-sf3c136e');
 
       if (isActive) {
         const badge = cardHeader.createEl('span', { text: 'Active' });
-        badge.addClass('aip-sd08db4ef');
+        aipClass(badge, 'aip-sd08db4ef');
       }
 
       // ── Label ────────────────────────────────────────────────────────────
       const labelRow = card.createDiv({ cls: 'ai-settings-row' });
-      labelRow.addClass('aip-s4bc976f3');
+      aipClass(labelRow, 'aip-s4bc976f3');
       labelRow.createEl('label', { text: 'Label (shown in notice on switch):' }).style.display = 'block';
       const labelInput = labelRow.createEl('input', {
         type: 'text', value: state.label ?? '',
@@ -22656,7 +22041,7 @@ showToggleButtonSettings(container) {
 
       // ── Provider selector ─────────────────────────────────────────────────
       const provRow = card.createDiv({ cls: 'ai-settings-row' });
-      provRow.addClass('aip-s4bc976f3');
+      aipClass(provRow, 'aip-s4bc976f3');
       provRow.createEl('label', { text: 'Provider to activate:' }).style.display = 'block';
       const provSelect = provRow.createEl('select');
       Object.assign(provSelect.style, inputStyle);
@@ -22671,12 +22056,12 @@ showToggleButtonSettings(container) {
 
       // ── Lucide icon name ──────────────────────────────────────────────────
       const iconRow = card.createDiv({ cls: 'ai-settings-row' });
-      iconRow.addClass('aip-s9370faba');
+      aipClass(iconRow, 'aip-s9370faba');
       const iconLabel = iconRow.createEl('label');
-      iconLabel.addClass('aip-s306f7259');
+      aipClass(iconLabel, 'aip-s306f7259');
       iconLabel.appendChild(document.createTextNode('Button icon '));
       const iconLink = iconLabel.createEl('a', { text: '(browse Lucide icons ↗)', href: 'https://lucide.dev/icons' });
-      iconLink.addClass('aip-saf5cb59c');
+      aipClass(iconLink, 'aip-saf5cb59c');
       const iconInput = iconRow.createEl('input', {
         type: 'text', value: state.obsidianIcon ?? '',
         placeholder: 'e.g. monitor-speaker, server, cpu, sparkles, brain …'
@@ -22685,11 +22070,11 @@ showToggleButtonSettings(container) {
 
       // Live icon preview
       const previewWrap = iconRow.createDiv();
-      previewWrap.addClass('aip-s112521d3');
+      aipClass(previewWrap, 'aip-s112521d3');
       const previewLabel = previewWrap.createEl('span', { text: 'Preview:' });
-      previewLabel.addClass('aip-s7fca1955');
+      aipClass(previewLabel, 'aip-s7fca1955');
       const previewIcon = previewWrap.createDiv();
-      previewIcon.addClass('aip-sf0725348');
+      aipClass(previewIcon, 'aip-sf0725348');
       const refreshPreview = (name) => {
         previewIcon.empty();
         try { setIcon(previewIcon, name || 'cpu'); } catch { /* unknown icon — ignore */ }
@@ -22704,11 +22089,11 @@ showToggleButtonSettings(container) {
       // ── Remove button (optional states 2–4 only) ──────────────────────────
       if (isOptional) {
         const removeBtnWrap = card.createDiv();
-        removeBtnWrap.addClass('aip-sbaf8d6b1');
+        aipClass(removeBtnWrap, 'aip-sbaf8d6b1');
         const removeBtn = removeBtnWrap.createEl('button', {
           text: `✕ Remove ${ORDINALS[idx]?.toLowerCase() ?? `state ${idx + 1}`} state`
         });
-        removeBtn.addClass('aip-s22beabc3');
+        aipClass(removeBtn, 'aip-s22beabc3');
         removeBtn.addEventListener('click', async () => {
           this.plugin.settings.toggleStates.splice(idx, 1);
           // If the active state was at or beyond this index, clamp to 0
@@ -22724,10 +22109,10 @@ showToggleButtonSettings(container) {
     // ── Add state button (shown while fewer than 5 states exist) ────────────
     if (states.length < 5) {
       const addWrap = statesWrap.createDiv();
-      addWrap.addClass('aip-s96b20dad');
+      aipClass(addWrap, 'aip-s96b20dad');
       const nextOrdinal = ORDINALS[states.length]?.split(' ')[1]?.toLowerCase() ?? `${states.length + 1}th`;
       const addBtn = addWrap.createEl('button', { text: `+ Add ${nextOrdinal} state` });
-      addBtn.addClass('aip-s92c98253');
+      aipClass(addBtn, 'aip-s92c98253');
       addBtn.addEventListener('click', async () => {
         this.plugin.settings.toggleStates.push({
           label: 'Custom', providerKey: 'openai', obsidianIcon: 'cpu'
@@ -22759,10 +22144,10 @@ class SettingsModal extends Modal {
     aipSet(contentEl, 'minWidth', '100%');
     aipSet(contentEl, 'maxWidth', '100%');
     const h2 = contentEl.createEl('h2');
-    h2.addClass('aip-s61841f17');
+    aipClass(h2, 'aip-s61841f17');
     const h2Icon = h2.createSpan();
     setIcon(h2Icon, 'settings');
-    h2Icon.addClass('aip-s913ec51f');
+    aipClass(h2Icon, 'aip-s913ec51f');
     h2.appendChild(document.createTextNode('AI Assistant Settings'));
     this.buildSettingsUI(contentEl, { scrollable: true });
   }
@@ -23328,7 +22713,7 @@ class AICodeBlockProcessor {
       this.renderSimpleInput(block);
 
       const line = container.createDiv({ cls: 'ai-simple-separator' });
-      line.addClass('aip-sefb0bb8e');
+      aipClass(line, 'aip-sefb0bb8e');
 
       this.renderFlowTranscript(block, (ask) => this.handleSimpleInput(block, ask));
       return;
@@ -23337,7 +22722,7 @@ class AICodeBlockProcessor {
     this.renderSimpleInput(block);
 
     const line = container.createDiv({ cls: 'ai-simple-separator' });
-    line.addClass('aip-sefb0bb8e');
+    aipClass(line, 'aip-sefb0bb8e');
 
     this.renderSimpleResponse(block);
   }
@@ -23348,7 +22733,7 @@ class AICodeBlockProcessor {
     const isFlow = multiTurn && config.moving === 'Flow';
 
     const inputContainer = container.createDiv({ cls: 'ai-simple-input-wrapper' });
-    inputContainer.addClass('aip-sa8663b42');
+    aipClass(inputContainer, 'aip-sa8663b42');
 
     const input = inputContainer.createEl('textarea', {
       cls: 'ai-simple-input',
@@ -23358,9 +22743,9 @@ class AICodeBlockProcessor {
       }
     });
 
-    input.addClass('aip-s913dd9e8');
+    aipClass(input, 'aip-s913dd9e8');
     enableSmartInputDirection(input);
-    input.addClass('aip-s419113cc');
+    aipClass(input, 'aip-s419113cc');
     input.disabled = isLoading;
     if (isLoading) aipSet(input, 'opacity', '0.6');
 
@@ -23377,7 +22762,7 @@ class AICodeBlockProcessor {
       cls: 'ai-send-btn',
       attr: { title: 'Send (Shift+Enter)' }
     });
-    sendBtn.addClass('aip-s8aff47e4');
+    aipClass(sendBtn, 'aip-s8aff47e4');
     aipSet(sendBtn, 'cursor', isLoading ? 'default' : 'pointer');
     sendBtn.disabled = isLoading;
     aipSet(sendBtn, 'opacity', isLoading ? '0.5' : '1');
@@ -23407,7 +22792,7 @@ class AICodeBlockProcessor {
     const { container, config, currentLoop, cache } = block;
 
     const responseContainer = container.createDiv({ cls: 'ai-simple-response' });
-    responseContainer.addClass('aip-sef2e4672');
+    aipClass(responseContainer, 'aip-sef2e4672');
     this._applyDisplayMode(responseContainer, config.display);
 
     let responseText = '';
@@ -23448,15 +22833,15 @@ class AICodeBlockProcessor {
     const entries = this._entriesList(block);
 
     const transcript = container.createDiv({ cls: 'ai-flow-transcript' });
-    transcript.addClass('aip-s9b144211');
+    aipClass(transcript, 'aip-s9b144211');
     this._applyDisplayMode(transcript, config.display);
 
     const addTurn = (ask) => {
       const turn = transcript.createDiv({ cls: 'ai-flow-turn' });
-      turn.addClass('aip-s3e63e27');
+      aipClass(turn, 'aip-s3e63e27');
 
       const qText = turn.createDiv({ cls: 'ai-flow-question' });
-      qText.addClass('aip-s138a78d6');
+      aipClass(qText, 'aip-s138a78d6');
       qText.textContent = ask || '';
 
       return turn;
@@ -23465,14 +22850,14 @@ class AICodeBlockProcessor {
     if (entries.length === 0 && !block._pendingFlow) {
       const empty = transcript.createDiv({ cls: 'ai-flow-empty' });
       empty.textContent = 'Ask a question to get started.';
-      empty.addClass('aip-s63f2e16');
+      aipClass(empty, 'aip-s63f2e16');
     }
 
     entries.forEach(entry => {
       const turn = addTurn(entry.ask);
       if (entry.res) {
         const aRow = turn.createDiv({ cls: 'ai-flow-answer-row' });
-        aRow.addClass('aip-s508dc65e');
+        aipClass(aRow, 'aip-s508dc65e');
         MarkdownRenderer.render(this.plugin.app, entry.res, aRow, block.ctx?.sourcePath || '', this.plugin);
         applyAutoTextDirection(aRow, entry.res);
       }
@@ -23484,17 +22869,17 @@ class AICodeBlockProcessor {
       const turn = addTurn(block._pendingFlow.ask);
       if (block.isLoading) {
         const thinking = turn.createDiv({ cls: 'ai-flow-thinking' });
-        thinking.addClass('aip-sf6740a4a');
+        aipClass(thinking, 'aip-sf6740a4a');
         thinking.innerHTML = '⏳ Thinking' + threeDots();
       } else if (block._pendingFlow.error) {
         const errRow = turn.createDiv({ cls: 'ai-flow-error-row' });
-        errRow.addClass('aip-sfca017c');
+        aipClass(errRow, 'aip-sfca017c');
 
         const errText = errRow.createSpan({ text: `⨉ ${block._pendingFlow.error}` });
-        errText.addClass('aip-s3e66e5f0');
+        aipClass(errText, 'aip-s3e66e5f0');
 
         const retryBtn = errRow.createEl('button', { text: 'Retry' });
-        retryBtn.addClass('aip-sb43b4ae1');
+        aipClass(retryBtn, 'aip-sb43b4ae1');
         retryBtn.addEventListener('click', () => {
           const ask = block._pendingFlow?.ask;
           block._pendingFlow = null;
@@ -23534,7 +22919,7 @@ class AICodeBlockProcessor {
     const { container, config, cache, isLoading } = block;
 
     const inputContainer = container.createDiv({ cls: 'ai-separate-input' });
-    inputContainer.addClass('aip-sa8663b42');
+    aipClass(inputContainer, 'aip-sa8663b42');
 
     const input = inputContainer.createEl('textarea', {
       cls: 'ai-separate-input-field',
@@ -23544,9 +22929,9 @@ class AICodeBlockProcessor {
       }
     });
 
-    input.addClass('aip-s913dd9e8');
+    aipClass(input, 'aip-s913dd9e8');
     enableSmartInputDirection(input);
-    input.addClass('aip-s7e130c11');
+    aipClass(input, 'aip-s7e130c11');
     input.disabled = isLoading;
     if (isLoading) aipSet(input, 'opacity', '0.6');
 
@@ -23559,7 +22944,7 @@ class AICodeBlockProcessor {
       cls: 'ai-send-btn',
       attr: { title: 'Send (Shift+Enter)' }
     });
-    sendBtn.addClass('aip-s5b1236a3');
+    aipClass(sendBtn, 'aip-s5b1236a3');
     aipSet(sendBtn, 'cursor', isLoading ? 'default' : 'pointer');
     sendBtn.disabled = isLoading;
     aipSet(sendBtn, 'opacity', isLoading ? '0.5' : '1');
@@ -23574,7 +22959,7 @@ class AICodeBlockProcessor {
 
     if (isLoading) {
       const loadingDiv = inputContainer.createDiv({ cls: 'ai-loading' });
-      loadingDiv.addClass('aip-s6482204c');
+      aipClass(loadingDiv, 'aip-s6482204c');
       loadingDiv.innerHTML = '⏳ Thinking' + threeDots();
     }
   }
@@ -23583,10 +22968,10 @@ class AICodeBlockProcessor {
     const { container, config, cache } = block;
 
     const outputContainer = container.createDiv({ cls: 'ai-separate-output' });
-    outputContainer.addClass('aip-s913dd9e8');
+    aipClass(outputContainer, 'aip-s913dd9e8');
 
     const responseDiv = outputContainer.createDiv({ cls: 'ai-separate-response' });
-    responseDiv.addClass('aip-sef2e4672');
+    aipClass(responseDiv, 'aip-sef2e4672');
     this._applyDisplayMode(responseDiv, config.display);
 
     if (cache[ioId]?.res) {
@@ -23658,7 +23043,7 @@ class AICodeBlockProcessor {
     const { min, max } = this._navBounds(block);
 
     const navBar = container.createDiv({ cls: 'ai-nav-bar' });
-    navBar.addClass('aip-sf2ec1dba');
+    aipClass(navBar, 'aip-sf2ec1dba');
 
     const prevBtn = navBar.createEl('button', { text: '← Previous' });
     const counter = navBar.createSpan({ text: `Turn ${currentLoop} / ${max}` });
@@ -23688,7 +23073,7 @@ class AICodeBlockProcessor {
 
     const makeBtn = (text, title, cls) => {
       const btn = parentEl.createEl('button', { text, cls: `ai-nav-arrow ${cls}`, attr: { title } });
-      btn.addClass('aip-s44fee0c6');
+      aipClass(btn, 'aip-s44fee0c6');
       return btn;
     };
 
@@ -23723,7 +23108,7 @@ class AICodeBlockProcessor {
     const inputContainer = container.createDiv({ cls: 'ai-full-input' });
 
     const label = inputContainer.createEl('div', { text: `Ask ${currentLoop}:`, cls: 'ai-input-label' });
-    label.addClass('aip-seb77a873');
+    aipClass(label, 'aip-seb77a873');
 
     const input = inputContainer.createEl('textarea', {
       cls: 'ai-codeblock-input',
@@ -23733,7 +23118,7 @@ class AICodeBlockProcessor {
       }
     });
 
-    input.addClass('aip-sc59069de');
+    aipClass(input, 'aip-sc59069de');
     input.disabled = isLoading;
     if (isLoading) aipSet(input, 'opacity', '0.6');
     enableSmartInputDirection(input);
@@ -23749,7 +23134,7 @@ class AICodeBlockProcessor {
 
     const sendBtn = inputContainer.createEl('button', { cls: 'ai-codeblock-send' });
     if (isLoading) sendBtn.innerHTML = 'Sending' + threeDots(); else sendBtn.textContent = 'Send';
-    sendBtn.addClass('aip-s291edcee');
+    aipClass(sendBtn, 'aip-s291edcee');
     aipSet(sendBtn, 'cursor', isLoading ? 'default' : 'pointer');
     sendBtn.disabled = isLoading;
     aipSet(sendBtn, 'opacity', isLoading ? '0.6' : '1');
@@ -23767,14 +23152,14 @@ class AICodeBlockProcessor {
     const { container, config, currentLoop, cache } = block;
 
     const responseContainer = container.createDiv({ cls: 'ai-full-response' });
-    responseContainer.addClass('aip-sd295914');
+    aipClass(responseContainer, 'aip-sd295914');
     this._applyDisplayMode(responseContainer, config.display);
 
     const label = responseContainer.createEl('div', { text: `Response ${currentLoop}:`, cls: 'ai-response-label' });
-    label.addClass('aip-se808d797');
+    aipClass(label, 'aip-se808d797');
 
     const contentDiv = responseContainer.createDiv({ cls: 'ai-response-content' });
-    contentDiv.addClass('aip-s508dc65e');
+    aipClass(contentDiv, 'aip-s508dc65e');
 
     let responseText = '';
     {
@@ -23849,7 +23234,7 @@ class AICodeBlockProcessor {
     const icon = document.createElement('span');
     btn.appendChild(icon);
     setIcon(icon, 'copy');
-    icon.addClass('aip-sbe47ec81');
+    aipClass(icon, 'aip-sbe47ec81');
 
     const label = document.createElement('span');
     label.textContent = 'Copy';
@@ -24043,7 +23428,7 @@ class AICodeBlockProcessor {
       this.renderBlock(block.id);
 
       const errorDiv = block.container.createDiv({ cls: 'ai-error' });
-      errorDiv.addClass('aip-s96bf5a16');
+      aipClass(errorDiv, 'aip-s96bf5a16');
       errorDiv.textContent = `⨉ Error: ${error.message}`;
       setTimeout(() => errorDiv.remove(), 5000);
     }
@@ -24128,7 +23513,7 @@ class AICodeBlockProcessor {
   showSimpleError(block, errorMessage) {
     const { container } = block;
     const errorDiv = container.createDiv({ cls: 'ai-simple-error' });
-    errorDiv.addClass('aip-s4b08055c');
+    aipClass(errorDiv, 'aip-s4b08055c');
     errorDiv.textContent = `⨉ Error: ${errorMessage}`;
     setTimeout(() => { if (errorDiv.parentNode) errorDiv.remove(); }, 5000);
   }
@@ -24136,7 +23521,7 @@ class AICodeBlockProcessor {
   showFullLoading(block) {
     const { container } = block;
     const loadingDiv = container.createDiv({ cls: 'ai-loading' });
-    loadingDiv.addClass('aip-s75514b7c');
+    aipClass(loadingDiv, 'aip-s75514b7c');
     loadingDiv.innerHTML          = '⏳ Thinking' + threeDots();
     return loadingDiv;
   }
@@ -24144,7 +23529,7 @@ class AICodeBlockProcessor {
   showFullError(block, errorMessage) {
     const { container } = block;
     const errorDiv = container.createDiv({ cls: 'ai-error' });
-    errorDiv.addClass('aip-s3b98360b');
+    aipClass(errorDiv, 'aip-s3b98360b');
     errorDiv.textContent = `⨉ Error: ${errorMessage}`;
     setTimeout(() => errorDiv.remove(), 5000);
   }
@@ -24348,7 +23733,7 @@ class AiChatBlockRenderer extends MarkdownRenderChild {
             console.error('Error in AiChatBlockRenderer:', error);
             this.containerEl.empty();
             const errorDiv = this.containerEl.createDiv({ cls: 'ai-error' });
-            errorDiv.addClass('aip-s9819349c');
+            aipClass(errorDiv, 'aip-s9819349c');
             errorDiv.textContent = `⚠ AI Block Error: ${error.message}`;
         } finally {
             this.isProcessing = false;
@@ -24659,7 +24044,6 @@ module.exports = class AIPlugin extends Plugin {
   // Uses a distinct VIEW_TYPE so it can coexist with the sidebar view.
   this.registerView(VIEW_TYPE_CHAT_PAGE, (leaf) => new ChatPageView(leaf, this));
   this.registerView(VIEW_TYPE_FILE_REVIEW, (leaf) => new FileOpReviewView(leaf, this));
-  this.registerView(VIEW_TYPE_RELEVANT_NOTES, (leaf) => new RelevantNotesView(leaf, this));
 
   // Scheduled commands: checked a few seconds after startup and then every minute while Obsidian is open
   // (the check ends at once when the feature is off).
@@ -24839,7 +24223,7 @@ module.exports = class AIPlugin extends Plugin {
     icon: this.cmdIcon('square'),
     checkCallback: (checking) => {
       const view = this.activeChatView();
-      if (!view || !view._activeGenState().isGenerating) return false;
+      if (!(view instanceof ChatView) || !view._activeGenState().isGenerating) return false;
       if (checking) return true;
       view._stopGeneration();
       return true;
@@ -24875,15 +24259,6 @@ module.exports = class AIPlugin extends Plugin {
     callback: () => this.cyclePermissionMode()
   });
 
-  this.addCommand({
-    id: 'ai-youtube-transcript', name: 'Download YouTube transcript', icon: this.cmdIcon('youtube', 'file-text'),
-    callback: () => new PromptModal(this.app, { title: 'Download YouTube transcript', message: 'Paste a YouTube link. The captions are saved as a note.', placeholder: 'https://www.youtube.com/watch?v=…' }, async (value) => {
-      if (!value) return;
-      const note = new Notice('Getting the transcript…', 0);
-      try { const r = await this.downloadYouTubeTranscript(value); note.hide(); new Notice(`Saved “${r.file.basename || r.file.path}”.`); }
-      catch (e) { note.hide(); new Notice(String((e && e.message) || e), 8000); }
-    }).open()
-  });
   // ---- the rest of the planned commands (PDR 5.2) ----
   this.addCommand({ id: 'ai-toggle-chat-window', name: 'Toggle chat window', icon: this.cmdIcon('panel-right-open', 'panel-right'), callback: () => this.toggleChatWindow() });
   this.addCommand({ id: 'ai-open-session-navigator', name: 'Open session navigator', icon: this.cmdIcon('history', 'messages-square'), callback: () => new SessionNavigatorModal(this.app, this).open() });
@@ -24958,24 +24333,7 @@ module.exports = class AIPlugin extends Plugin {
   });
   this.addCommand({ id: 'ai-clear-log', name: 'Clear log', icon: this.cmdIcon('trash-2'), callback: async () => { await this.clearLog(); new Notice('Log cleared.'); } });
 
-  // ---- vault search and context commands ----
-  this.addCommand({ id: 'ai-search-vault', name: 'Search vault', icon: this.cmdIcon('search'), callback: () => new VaultSearchModal(this.app, this).open() });
-  this.addCommand({
-    id: 'ai-refresh-index', name: 'Refresh vault index', icon: this.cmdIcon('refresh-cw'),
-    callback: async () => {
-      const note = new Notice('Indexing notes…', 0);
-      try {
-        const r = await this.vaultIndex.refresh({ onProgress: (d, t) => note.setMessage(`Indexing notes… ${d} of ${t}`) });
-        await this.vaultIndex.flush();
-        note.hide(); new Notice(`Vault index is up to date: ${r.indexed} updated, ${r.total} notes.`);
-      } catch (e) { note.hide(); new Notice('Indexing failed: ' + String((e && e.message) || e)); }
-    }
-  });
-  this.addCommand({
-    id: 'ai-clear-index', name: 'Clear vault index', icon: this.cmdIcon('database'),
-    callback: async () => { await this.vaultIndex.clear(); new Notice('Vault index cleared. It is rebuilt the next time you search.'); }
-  });
-  this.addCommand({ id: 'ai-open-relevant-notes', name: 'Open Relevant Notes', icon: this.cmdIcon('files'), callback: () => this.openRelevantNotes() });
+  // ---- context commands ----
   this.addCommand({
     id: 'ai-add-active-note', name: 'Add active note to chat', icon: this.cmdIcon('paperclip'),
     checkCallback: (checking) => {
@@ -25003,12 +24361,6 @@ module.exports = class AIPlugin extends Plugin {
     callback: () => new DiagnosticsModal(this.app, this.buildDiagnostics(), ISSUE_URL).open()
   });
 
-  // Keep the vault index fresh: changes are noticed (and indexed after a pause) once an index exists.
-  if (this.settings.vaultSearchEnabled !== false) {
-    const touch = () => { if (this._vaultIndex) this._vaultIndex.touch(); };
-    ['modify', 'create', 'delete', 'rename'].forEach(ev => this.registerEvent(this.app.vault.on(ev, touch)));
-    this.app.workspace.onLayoutReady(() => setTimeout(() => { this.vaultIndex.refresh().catch(() => {}); }, 8000));
-  }
 
   this.showHotkeyMigrationNotice();
 
@@ -25075,8 +24427,10 @@ module.exports = class AIPlugin extends Plugin {
     const active = this.app.workspace.getActiveViewOfType(ChatView);
     if (active) return active;
     for (const type of [VIEW_TYPE, VIEW_TYPE_CHAT_PAGE]) {
-      const leaf = this.app.workspace.getLeavesOfType(type)[0];
-      if (leaf && leaf.view) return leaf.view;
+      // A tab that is not loaded yet holds a placeholder view without the chat's methods
+      for (const leaf of this.app.workspace.getLeavesOfType(type)) {
+        if (leaf.view instanceof ChatView) return leaf.view;
+      }
     }
     return null;
   }
@@ -25095,7 +24449,7 @@ module.exports = class AIPlugin extends Plugin {
     const frag = document.createDocumentFragment();
     frag.createDiv({ text: 'AI Assistant no longer sets default shortcuts. Previously: Ctrl+Shift+A (Ask AI about selected text), Ctrl+Shift+E (Edit selected text with AI), Ctrl+Shift+C (Continue writing from cursor), Ctrl+Shift+N (New Conversation), Ctrl+Shift+S (Save Current Conversation), Ctrl+Shift+R (Rename Current Conversation). You can set your own in Settings → Hotkeys.' });
     const btn = frag.createEl('button', { text: 'Open Hotkeys settings' });
-    btn.addClass('aip-s1c6bc072');
+    aipClass(btn, 'aip-s1c6bc072');
     const notice = new Notice(frag, 0);
     btn.addEventListener('click', () => {
       this.openHotkeySettings();
@@ -25344,61 +24698,7 @@ module.exports = class AIPlugin extends Plugin {
     return this.settings.defaultOpenArea === 'tab' ? this.openChatPage() : this.openSidebar();
   }
 
-  // ---------- vault search, Relevant Notes, citations (PDR 6.1, 6.3) ----------
-
-  get vaultIndex() {
-    if (!this._vaultIndex) this._vaultIndex = new VaultSearchIndex(this);
-    return this._vaultIndex;
-  }
-
-  /** Opens a note, at the cited heading when there is one. */
-  async openNoteAt(it) {
-    const link = it.heading ? `${it.path}#${it.heading}` : it.path;
-    await this.app.workspace.openLinkText(link, '', false);
-  }
-
-  /** Notes related to `file`, combining links, backlinks, shared tags and similar content, with the reasons. */
-  async relevantNotes(file, limit = 15) {
-    const idx = this.vaultIndex;
-    await idx.refresh();
-    const mc = this.app.metadataCache;
-    const acc = new Map();
-    const bump = (path, pts, reason) => {
-      if (!path || path === file.path || !/\.md$/i.test(path) || !idx.docs.has(path)) return;
-      let e = acc.get(path);
-      if (!e) { e = { path, score: 0, reasons: [] }; acc.set(path, e); }
-      e.score += pts;
-      if (reason && !e.reasons.includes(reason)) e.reasons.push(reason);
-    };
-    const links = (mc && mc.resolvedLinks) || {};
-    for (const p of Object.keys(links[file.path] || {})) bump(p, 3, 'linked from this note');
-    for (const [src, targets] of Object.entries(links)) if (targets && targets[file.path]) bump(src, 3, 'links to this note');
-    const mine = (idx.docs.get(file.path) || { tags: [] }).tags.map(t => t.toLowerCase());
-    if (mine.length) {
-      for (const [p, d] of idx.docs) {
-        if (p === file.path) continue;
-        const shared = d.tags.filter(t => mine.includes(t.toLowerCase()));
-        if (shared.length) bump(p, Math.min(4.5, shared.length * 1.5), `shared tags: ${shared.slice(0, 3).map(t => '#' + t).join(' ')}`);
-      }
-    }
-    const terms = idx.keyTerms(file.path, 12);
-    if (terms.length) for (const r of idx.search(terms.join(' '), { limit: 20, exclude: [file.path] })) bump(r.path, r.rel * 4, 'similar content');
-    const rows = [...acc.values()].sort((a, b) => b.score - a.score).slice(0, limit);
-    const top = rows.length ? rows[0].score : 1;
-    return rows.map(r => ({ path: r.path, title: (idx.docs.get(r.path) || {}).title || r.path, rel: top > 0 ? r.score / top : 0, reasons: r.reasons, heading: '', snippet: '' }));
-  }
-
-  /** Reveals the Relevant Notes view in the right sidebar. */
-  async openRelevantNotes() {
-    const ws = this.app.workspace;
-    let leaf = ws.getLeavesOfType(VIEW_TYPE_RELEVANT_NOTES)[0];
-    if (!leaf) {
-      leaf = ws.getRightLeaf(false);
-      if (!leaf) return;
-      await leaf.setViewState({ type: VIEW_TYPE_RELEVANT_NOTES, active: true });
-    }
-    ws.revealLeaf(leaf);
-  }
+  // ---------- adding notes to the chat ----------
 
   /** Puts something in the chat's attachment bar, opening the chat first if needed. */
   async addAttachmentToChat(att) {
@@ -25419,97 +24719,6 @@ module.exports = class AIPlugin extends Plugin {
     let content = await this.app.vault.cachedRead(f);
     if (typeof MENTION_NOTE_MAX_CHARS === 'number' && content.length > MENTION_NOTE_MAX_CHARS) content = content.slice(0, MENTION_NOTE_MAX_CHARS) + '\n[… cut]';
     return this.addAttachmentToChat({ name: f.path, path: f.path, content, metadata: null, scope: 'full', isImage: false, mention: true });
-  }
-
-  /** Registers the search_notes tool while vault search is on (and removes it when off). */
-  syncVaultSearchTool() {
-    const on = this.settings.vaultSearchEnabled !== false;
-    if (!on) {
-      if (this._vaultToolRegistered) this.toolRegistry.unregister('search_notes');
-      this._vaultToolRegistered = false;
-      return;
-    }
-    if (this._vaultToolRegistered) return;
-    const base = FILE_OP_TOOLS.file_read;
-    this.toolRegistry.register({
-      name: 'search_notes',
-      title: 'Search notes',
-      description: 'Search the user\'s notes by meaning-bearing words (titles, headings, tags and text). Returns numbered results with a path, heading and passage. Cite what you use inline as [n] with those numbers; cite only notes you actually used, never from memory.',
-      parameters: { type: 'object', required: ['query'], properties: { query: { type: 'string' }, limit: { type: 'integer' }, folder: { type: 'string' }, tag: { type: 'string' } } },
-      permission: 'read',
-      source: 'builtin',
-      defaultPolicy: base.defaultPolicy,
-      policyKey: 'file_read',
-      policyTitle: base.title,
-      paths: () => [],
-      isAvailable: () => this.settings.vaultSearchEnabled !== false,
-      handler: async (args, ctx) => this._searchNotesTool(args, ctx || {})
-    });
-    this._vaultToolRegistered = true;
-  }
-
-  async _searchNotesTool(args, ctx) {
-    if (!this.settings.fileOpsScope || this.settings.fileOpsScope === 'disabled') {
-      return { content: 'Searching notes is off because file operations are disabled in the settings.', isError: true };
-    }
-    const idx = this.vaultIndex;
-    await idx.refresh();
-    const limit = Math.min(20, Math.max(1, Math.floor(Number(args.limit)) || 8));
-    let rows = await idx.searchWithSnippets(args.query, { limit: limit * 2, folder: args.folder, tag: args.tag });
-    rows = rows.filter(r => { try { this.vaultFileManager.resolvePath(r.path); return true; } catch (_) { return false; } }).slice(0, limit);
-    if (!rows.length) return { content: `No notes matched "${args.query}".` };
-    const sm = this._sessionManager;
-    const session = (ctx.sessionId && sm.getSession(ctx.sessionId)) || sm.getActive();
-    const reg = session ? (session.citeIndex = session.citeIndex || { next: 1, keys: {} }) : { next: 1, keys: {} };
-    const sources = rows.map(r => {
-      const key = `${r.path}#${r.heading || ''}`;
-      if (reg.keys[key] === undefined) reg.keys[key] = reg.next++;
-      return { kind: 'note', n: reg.keys[key], path: r.path, title: r.title, heading: r.heading || '', snippet: r.snippet || '', rel: Math.round(r.rel * 100) / 100 };
-    });
-    const lines = sources.map(x => `[${x.n}] ${x.title} — ${x.path}${x.heading ? ' § ' + x.heading : ''}\n    ${x.snippet || '(no passage)'}`);
-    return { content: `Notes matching "${args.query}":\n${lines.join('\n')}\nCite the notes you use as [n]. Do not cite anything not listed here.`, sources };
-  }
-
-  // ---------- YouTube transcripts (PDR 6.2) ----------
-
-  /** Downloads a video's captions and saves them as a note. Returns the created file. */
-  async downloadYouTubeTranscript(input, { open = true } = {}) {
-    const tr = await fetchYouTubeTranscript(input, { request: requestUrl, lang: this.settings.youtubeLanguage || 'en' });
-    const vault = this.app.vault;
-    const folder = String(this.settings.youtubeFolder || 'YouTube').replace(/^\/+|\/+$/g, '');
-    if (folder && !vault.getAbstractFileByPath(folder)) { try { await vault.createFolder(folder); } catch (_) { /* created meanwhile */ } }
-    const base = transcriptFileName(tr.title, tr.id);
-    let path = `${folder ? folder + '/' : ''}${base}.md`;
-    for (let n = 2; vault.getAbstractFileByPath(path); n++) path = `${folder ? folder + '/' : ''}${base} (${n}).md`;
-    const body = [
-      '---', `source: ${tr.url}`, tr.author ? `channel: "${tr.author.replace(/"/g, "'")}"` : null, tr.seconds ? `duration: ${clock(tr.seconds)}` : null,
-      `language: ${tr.lang}${tr.auto ? ' (automatic captions)' : ''}`, 'tags: [youtube, transcript]', '---', `# ${tr.title || base}`, '', tr.text, ''
-    ].filter(x => x !== null).join('\n');
-    const file = await vault.create(path, body);
-    if (open) { try { await this.app.workspace.getLeaf(false).openFile(file); } catch (_) { /* the note still exists */ } }
-    return { file, transcript: tr };
-  }
-
-  /** The youtube_transcript tool: lets the AI read a video's captions when the user gives a link. */
-  syncYouTubeTool() {
-    const on = this.settings.youtubeEnabled !== false;
-    if (!on) { if (this._ytToolRegistered) this.toolRegistry.unregister('youtube_transcript'); this._ytToolRegistered = false; return; }
-    if (this._ytToolRegistered) return;
-    this.toolRegistry.register({
-      name: 'youtube_transcript',
-      title: 'YouTube transcripts',
-      description: 'Gets the captions of a YouTube video as text, with a time marker for each paragraph. Use it when the user shares a YouTube link and wants a summary or an answer from the video. Fails if the video has no captions.',
-      parameters: { type: 'object', required: ['url'], properties: { url: { type: 'string', description: 'The YouTube link or video id.' } } },
-      permission: 'read', source: 'builtin', defaultPolicy: 'ask',
-      isAvailable: () => this.settings.youtubeEnabled !== false,
-      handler: async ({ url }) => {
-        const tr = await fetchYouTubeTranscript(url, { request: requestUrl, lang: this.settings.youtubeLanguage || 'en' });
-        const cap = 60000;
-        const text = tr.text.length > cap ? tr.text.slice(0, cap) + `\n[… cut: ${tr.text.length - cap} more characters]` : tr.text;
-        return { content: `${tr.title}${tr.author ? ' — ' + tr.author : ''}\n${tr.url}\nLanguage: ${tr.lang}${tr.auto ? ' (automatic captions)' : ''}\n\n${text}`, sources: [{ url: tr.url, title: tr.title }] };
-      }
-    });
-    this._ytToolRegistered = true;
   }
 
   // ---------- commands: sessions, custom commands, review, tokens, cache, log (PDR 5.2) ----------
@@ -25579,11 +24788,14 @@ module.exports = class AIPlugin extends Plugin {
         return Promise.all(inFolder.slice(0, 40).map(read));
       },
       tagNotes: async (tag) => {
-        const idx = this.vaultIndex;
-        await idx.refresh();
-        const want = String(tag).toLowerCase();
-        const paths = [...idx.docs].filter(([, d]) => d.tags.some(t => t.toLowerCase() === want || t.toLowerCase().startsWith(want + '/'))).map(([p]) => p).slice(0, 25);
-        return Promise.all(paths.map(p => vault.getAbstractFileByPath(p)).filter(Boolean).map(read));
+        const want = String(tag).replace(/^#/, '').toLowerCase();
+        const mc = this.app.metadataCache;
+        const files = vault.getMarkdownFiles().filter(f => {
+          const cache = mc.getFileCache(f);
+          const tags = (cache && getAllTags(cache)) || [];
+          return tags.some(t => { const x = t.replace(/^#/, '').toLowerCase(); return x === want || x.startsWith(want + '/'); });
+        }).slice(0, 25);
+        return Promise.all(files.map(read));
       }
     };
   }
@@ -25619,10 +24831,9 @@ module.exports = class AIPlugin extends Plugin {
     return { notes: files.length, tokens: total, biggest };
   }
 
-  /** Drops what the plugin keeps to be fast: the in-memory vault index and the downloaded model list (fetched again). */
+  /** Drops what the plugin keeps to be fast: the downloaded model list (it is fetched again). */
   async clearCaches() {
     const cleared = [];
-    if (this._vaultIndex) { this._vaultIndex.dropMemory(); cleared.push('vault index (in memory)'); }
     try {
       const adapter = this.app.vault.adapter;
       const p = this.modelCatalog.path;
@@ -26233,8 +25444,6 @@ module.exports = class AIPlugin extends Plugin {
     if (s.aiNotifications === true) this.ensureNotifyToolRegistered();
     if (s.scheduledCommandsEnabled !== false) this.ensureReminderToolRegistered();
     this.syncFileToolsRegistration();
-    this.syncVaultSearchTool();
-    this.syncYouTubeTool();
   }
 
   /** The notify tool: the AI can show the user a short notification. */
@@ -26908,7 +26117,6 @@ module.exports = class AIPlugin extends Plugin {
     // Write pending index changes (they are normally saved a few seconds after the last change)
     if (this._chatSearch) this._chatSearch.flush().catch(() => {});
     
-    if (this._vaultIndex) this._vaultIndex.flush().catch(() => {});
     // Remove CSS
     removeDesignCss(document);
     const styleEl = document.getElementById('ai-plugin-css');

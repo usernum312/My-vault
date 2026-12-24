@@ -988,15 +988,15 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 		this.registerView(VIEW_TYPE_REMINDER, (leaf) => new ReminderPanelView(leaf, this));
 
 		// Commands
-		this.addCommand({ id: "open-prayer-panel",       name: "Open Prayer Panel",          callback: () => this.activatePrayerPanel() });
-		this.addCommand({ id: "open-reminder-panel",     name: "Open Reminder Panel",         callback: () => this.activateReminderPanel() });
-		this.addCommand({ id: "prayer-fetch-now",        name: "Fetch Prayer Times Now",      callback: async () => { await this.fetchPrayerTimes(true); new Notice(this.t("fetchRequested")); } });
-		this.addCommand({ id: "prayer-play-now",      name: "Play Athan (manual)",        callback: async () => { await this.playAthan("Manual"); } });
+		this.addCommand({ id: "open-prayer-panel", icon: "moon-star",       name: "Open Prayer Panel",          callback: () => this.activatePrayerPanel() });
+		this.addCommand({ id: "open-reminder-panel", icon: "bell",     name: "Open Reminder Panel",         callback: () => this.activateReminderPanel() });
+		this.addCommand({ id: "prayer-fetch-now", icon: "refresh-cw",        name: "Fetch Prayer Times Now",      callback: async () => { await this.fetchPrayerTimes(true); new Notice(this.t("fetchRequested")); } });
+		this.addCommand({ id: "prayer-play-now", icon: "play",      name: "Play Athan (manual)",        callback: async () => { await this.playAthan("Manual"); } });
 
-		this.addCommand({ id: "prayer-stop-now",      name: "Stop Athan",                 callback: () => this.stopAthan() });
-		this.addCommand({ id: "create-islamic-note",  name: "Create Islamic Daily Note",  callback: async () => { await this.createOrOpenHijriDailyNote(); } });
+		this.addCommand({ id: "prayer-stop-now", icon: "square",      name: "Stop Athan",                 callback: () => this.stopAthan() });
+		this.addCommand({ id: "create-islamic-note", icon: "calendar-plus",  name: "Create Islamic Daily Note",  callback: async () => { await this.createOrOpenHijriDailyNote(); } });
 		// Feature 4: open dashboard manually at any time
-		this.addCommand({ id: "open-reminder-dashboard", name: "Open Reminder Dashboard", callback: () => this.openReminderDashboard() });
+		this.addCommand({ id: "open-reminder-dashboard", icon: "layout-dashboard", name: "Open Reminder Dashboard", callback: () => this.openReminderDashboard() });
 
 		this.injectCSS();
 
@@ -3235,7 +3235,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 	/** Remember shown "today" reminders across app restarts (current day only). */
 	_loadShownToday() {
 		try {
-			const saved = JSON.parse(window.localStorage.getItem(this._shownStorageKey()) || "[]");
+			const saved = "[]";
 			const prefix = `${localISODate(new Date())}:`;
 			return saved.filter(k => k.startsWith(prefix));
 		} catch { return []; }
@@ -3246,12 +3246,7 @@ module.exports = class PrayerAthanPlugin extends Plugin {
 		try {
 			const keys = new Set(this._loadShownToday());
 			keys.add(this._generateReminderKey(reminder));
-			window.localStorage.setItem(this._shownStorageKey(), JSON.stringify([...keys]));
 		} catch (e) { console.warn("Prayer Times: could not save shown reminders", e); }
-	}
-
-	_shownStorageKey() {
-		return `prayer-times-shown:${this.app.vault.getName()}`;
 	}
 
 	_generateReminderKey(reminder) {
@@ -5414,7 +5409,7 @@ class ReminderNotificationModal extends Modal {
 
 		const btnContainer = contentEl.createDiv({ cls: "prayer-reminder-actions" });
 
-		const muteBtn = btnContainer.createEl("button", { text: this.plugin.t("reminderMute") });
+		const muteBtn = btnContainer.createEl("button", { text: this.plugin.t("reminderMute"), cls: "prayer-reminder-mute-btn" });
 		muteBtn.onclick = async () => {
 			this.plugin.stopReminderAudio();
 			await this.plugin.muteReminder(this.reminder);
@@ -5973,6 +5968,7 @@ const PRAYER_PANEL_CSS = `
 .prayer-reminder-sub      { font-size: 0.9em; color: var(--text-faint); margin-bottom: 20px; word-break: break-all; }
 .prayer-reminder-actions  { display: flex; justify-content: space-around; gap: 10px; width: 100%; }
 .prayer-reminder-actions button:not(.postpone-arrow-btn) { min-width: 80px; }
+.prayer-reminder-mute-btn { border: 1px solid var(--background-modifier-border); }
 
 /* Customizable postpone split button: arrow toggle + main button + dropdown */
 .postpone-split-btn {
@@ -5992,7 +5988,6 @@ const PRAYER_PANEL_CSS = `
     border: 1px solid var(--background-modifier-border);
     border-right: none;
     border-radius: 999px 0 0 999px;
-    background: transparent;
     color: var(--text-muted);
     cursor: pointer;
     flex-shrink: 0;
@@ -6012,6 +6007,9 @@ const PRAYER_PANEL_CSS = `
     flex: 1 1 auto;
     min-width: 80px;
     padding-right: 50px !important;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: 0 999px 999px 0;
+    border-left: none;
 }
 .postpone-split-btn:active :is(.postpone-main-btn,.postpone-arrow-btn),
 .postpone-split-btn:hover :is(.postpone-main-btn,.postpone-arrow-btn) {

@@ -11164,6 +11164,7 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "transcript-from-text",
+      icon: "text-select",
       name: "Get YouTube transcript from selected url",
       editorCallback: (editor) => {
         const url = EditorExtensions.getSelectedText(editor).trim();
@@ -11173,6 +11174,7 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "transcript-from-prompt",
+      icon: "link",
       name: "Get YouTube transcript from url prompt",
       callback: async () => {
         const modal = new YouTubeUrlPromptModal();
@@ -11184,6 +11186,7 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "insert-youtube-transcript",
+      icon: "captions",
       name: "Insert YouTube transcript",
       editorCallback: async (editor) => {
         await this.insertTranscriptCmd.execute(editor);
@@ -11192,6 +11195,7 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "open-transcript-in-sidebar",
+      icon: "panel-right-open",
       name: "Open transcript in sidebar (force sidebar)",
       editorCallback: (editor) => {
         const url = EditorExtensions.getSelectedText(editor).trim();
@@ -11201,6 +11205,7 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "insert-transcript-under-link",
+      icon: "list-plus",
       name: "Insert transcript under link",
       editorCallback: async (editor) => {
         await this.insertTranscriptUnderLink(editor);
@@ -11209,6 +11214,7 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "create-transcript-note-from-prompt",
+      icon: "file-text",
       name: "Create transcript note from URL prompt (no timestamps)",
       callback: async () => {
         const modal = new YouTubeUrlPromptModal();
@@ -11449,6 +11455,7 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "create-file",
+      icon: "file-plus",
       name: "Create new Youtnote file",
       callback: async () => {
         const notesFolder = this.settings.youtubeNotesFolder || DEFAULT_YOUTUBE_NOTES_FOLDER;
@@ -11500,6 +11507,7 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "open-as-youtnote-view",
+      icon: "youtnote",
       name: "Open current file as Youtnote view",
       callback: () => {
         const leaf = this.app.workspace.getLeaf(false);
@@ -11512,12 +11520,14 @@ class UnifiedPlugin extends Plugin {
 
     this.addCommand({
       id: "open-transcript-for-youtnote-video",
+      icon: "scroll-text",
       name: "Open transcript for active Youtnote video",
       callback: () => { this._openTranscriptForActiveYoutnoteVideo(); },
     });
 
     this.addCommand({
       id: "create-timed-note",
+      icon: "clock-plus",
       name: "Create timed note at current video position",
       hotkeys: [{ modifiers: ["Mod", "Shift"], key: "n" }],
       callback: () => {

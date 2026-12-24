@@ -2,14 +2,15 @@
 icon: lucide-form-input
 banner: https://marketplace.canva.com/EAHBFGCGpKk/1/0/1131w/canva-green-and-white-modern-islamic-qur%27an-tracker-document-4lD2UK58iBg.jpg
 banner_y: 15
-cssclasses:
-  - metadata-clean
 ui: edit
 ---
 ```dataviewjs
-/* ========================================================================== 
-   كود تتبع تلاوة القرآن الكريم - النسخة المحدثة (مع إصلاح حساب أجزاء الصفحات)
-   ========================================================================== */
+/* =============================================================================================================== 
+  | (كود تتبع تلاوة القرآن الكريم)
+=============================================================================================================== */
+
+// الانتظار حتى يتم تحميل البيانات الوصفية
+await new Promise(r => setTimeout(r, 100));
 
 // مسار وملف الكود الحالي
 const SCRIPT_FILE_PATH = dv.current().file.path;
@@ -660,7 +661,7 @@ const renderActualModal = async (targetFile) => {
       const currentPages = Number(fm["Number of Pages (reading)"]) || 0;
       const addPages = (currentPages + Number(added)).toFixed(1);
       fm["Number of Pages (reading)"] = Number(addPages);
-      new Notice(`تم تحديث عدد الصفحات المقروءة (+${added})`);
+      new Notice(`تم تحديث عدد الصفحات المقروءة (+${Number(added).toFixed(1)})`);
     });
 
     const cache = app.metadataCache.getFileCache(currentFile);

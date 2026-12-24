@@ -152,6 +152,7 @@ module.exports = class AutoTranslatePlugin extends Plugin {
 
         this.addCommand({
             id: 'clear-image-translation-cache',
+            icon: 'image-off',
             name: 'Clear image translation',
             callback: () => this.clearImageTranslationCache(),
         });
@@ -160,6 +161,7 @@ module.exports = class AutoTranslatePlugin extends Plugin {
         // from the command palette without having to open the settings tab.
         this.addCommand({
             id: 'switch-image-overlay-mode',
+            icon: 'layers',
             name: 'Image overlay Switcher',
             callback: () => new OverlayModeSwitchModal(this.app, this).open(),
         });

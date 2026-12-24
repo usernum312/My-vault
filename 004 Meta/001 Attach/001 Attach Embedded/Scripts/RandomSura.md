@@ -1,7 +1,5 @@
 ---
 icon: https://www.svgrepo.com/show/329632/irib5.svg
-cssclasses:
-  - metadata-clean
 ---
 <!-- old icon: https://cdn-icons-png.flaticon.com/128/9988/9988512.png -->
 ```dataviewjs

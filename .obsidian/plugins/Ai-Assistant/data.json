@@ -7,8 +7,9 @@
   "autoCheckHealth": false,
   "timeoutMs": 1800000,
   "showTokenCounter": true,
-  "shortcuts": {},
   "conversationsFolder": "004 Meta/003 External Content/002 AI Conversations/Ai Chat Archive",
+  "autosaveConversations": false,
+  "conversationNameTemplate": "{title}",
   "aiFolder": "004 Meta/003 External Content/002 AI Conversations",
   "soulInjection": true,
   "skillsEnabled": true,
@@ -88,6 +89,25 @@
     "custom": ""
   },
   "fileOpsScope": "restricted",
+  "toolsMode": "auto",
+  "keepUndoEntries": 3,
+  "hotkeyNoticeShown": true,
+  "promptCaching": true,
+  "customCommands": [],
+  "debugMode": true,
+  "defaultOpenArea": "sidebar",
+  "permissionMode": "acceptEdits",
+  "notifyOnDone": true,
+  "notifyOnPermission": true,
+  "notifySound": true,
+  "notifyMinSeconds": 30,
+  "notifyOnlyWhenAway": false,
+  "reviewSurface": "window",
+  "maxToolIterations": 8,
+  "autoAcceptFolders": [
+    "004 Meta/003 External Content/002 AI Conversations/Ai Writings"
+  ],
+  "previewNewFiles": false,
   "fileOpsPaths": [
     "004 Meta/003 External Content/002 AI Conversations/Ai Writings"
   ],
@@ -159,33 +179,12 @@
     }
   ],
   "toggleStateIndex": 1,
-  "autosaveConversations": false,
-  "conversationNameTemplate": "{title}",
-  "toolsMode": "auto",
-  "keepUndoEntries": 3,
-  "hotkeyNoticeShown": true,
-  "notifyOnDone": true,
-  "notifyOnPermission": true,
-  "notifySound": true,
-  "notifyMinSeconds": 30,
-  "notifyOnlyWhenAway": false,
-  "reviewSurface": "window",
-  "maxToolIterations": 8,
-  "autoAcceptFolders": [
-    "004 Meta/003 External Content/002 AI Conversations/Ai Writings"
-  ],
-  "previewNewFiles": false,
-  "permissionMode": "ask",
   "vaultSearchEnabled": true,
-  "vaultSearchExclude": [],
-  "vaultSearchIncludeChats": false,
-  "youtubeEnabled": true,
-  "youtubeFolder": "YouTube",
-  "youtubeLanguage": "en",
-  "promptCaching": true,
-  "customCommands": [],
-  "debugMode": false,
-  "defaultOpenArea": "sidebar",
+  "vaultSearchExclude": [
+    "003 Daily/001 Active Diaries",
+    "003 Daily/002 Archived Diaries"
+  ],
+  "vaultSearchIncludeChats": true,
   "allowDirectEditing": true,
   "streamingEnabled": {
     "local": true,
@@ -194,13 +193,6 @@
     "anthropic": true,
     "custom": true
   },
-  "totalTokensSpent": 2052,
-  "lastRequestTokens": {
-    "inputTokens": 14,
-    "outputTokens": 840,
-    "totalTokens": 2052
-  },
-  "tokenBudget": 0,
   "quickSettingsEnabled": true,
   "quickConversationsEnabled": true,
   "autoSaveConversations": false,

@@ -2,7 +2,7 @@
 cssclasses:
   - img-grid
   - center-images
-  - metadata-clean
+  - metadata-no-actions
 icon: lucide-images
 link pages:
   - "[[Quran]]"

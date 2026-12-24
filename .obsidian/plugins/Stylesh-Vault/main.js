@@ -114,7 +114,9 @@ module.exports = class StyleshVault extends Plugin {
     // ── Lifecycle ─────────────────────────────────────────────
 
     async onload() {
+        var startedAt = performance.now();
         await this.loadSettings();
+        var settingsAt = performance.now();
 
         this.bufferFilePath =
             this.app.vault.configDir + "/plugins/stylesh-vault/buffer.json";
@@ -203,7 +205,10 @@ module.exports = class StyleshVault extends Plugin {
         // and fetch online even though the image is already on disk. That
         // race is what breaks an already-cached banner loading offline right
         // when the vault opens.
+        // Start reading right away, so banners and icons do not wait.
+        this._cacheLoaded = false;
         this.cacheReady = this.initCache().then(function() {
+            _self._cacheLoaded = true;
             // metadataCache may have indexed more files by now than were
             // available at the synchronous scan above — merge in the rest.
             _self._refreshCachedBannerUrls();
@@ -301,6 +306,16 @@ module.exports = class StyleshVault extends Plugin {
             }
             return _pluginSelf._origMarkdownViewSetState.call(this, state, result);
         };
+
+        // Rewrite an old data.json that still holds the image cache, so it
+        // is not parsed again on every start.
+        if (this._hasLegacyCache) {
+            this.app.workspace.onLayoutReady(function() { _self.saveSettings(); });
+        }
+
+        console.log("StyleshVault: onload " +
+            Math.round(performance.now() - startedAt) + " ms (settings " +
+            Math.round(settingsAt - startedAt) + " ms)");
     }
 
     onunload() {
@@ -431,9 +446,12 @@ module.exports = class StyleshVault extends Plugin {
         this._uninstallBannerDomObserver();
         this._teardownCoverCache();
 
-        this.saveBufferData().catch(function(err) {
-            console.error("Error saving buffer on unload:", err);
-        });
+        // Never save before the cache was read: that would empty buffer.json.
+        if (this._cacheLoaded) {
+            this.saveBufferData().catch(function(err) {
+                console.error("Error saving buffer on unload:", err);
+            });
+        }
     }
 
     // ── Registration helpers ──────────────────────────────────
@@ -500,12 +518,14 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "debug-icon-report",
+            icon: "bug",
             name: "Copy icon debug report (video/media tabs)",
             callback: function() { self._copyIconDebugReport(); }
         });
 
         this.addCommand({
             id: "select-icon",
+            icon: "smile-plus",
             name: "Select Icon",
             checkCallback: withActiveFile(function(file) {
                 new IconSuggestModal(self.app, self, file).open();
@@ -514,6 +534,7 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "select-banner",
+            icon: "image-plus",
             name: "Select Banner",
             checkCallback: withActiveFile(function(file) {
                 new BannerSuggestModal(self.app, self, file).open();
@@ -522,6 +543,7 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "force-refresh-icons",
+            icon: "refresh-cw",
             name: "Clear the Cache & Refresh icons",
             callback: async function() {
                 self._clearRenderCaches();
@@ -533,6 +555,7 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "clean-unused-banner-cache",
+            icon: "trash-2",
             name: "Clean Unused Banner Cache",
             callback: async function() {
                 new Notice("Scanning vault for banner usage\u2026");
@@ -557,6 +580,7 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "index-banner-images",
+            icon: "database",
             name: "Index All Banner Images to Cache",
             callback: async function() {
                 if (!self.settings.enableCache) {
@@ -646,6 +670,7 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "show-all-hidden-properties",
+            icon: "eye",
             name: "Show All Hidden Properties Temporarily",
             checkCallback: withActiveFile(function(file) {
                 self.showTemporaryProperties(file, self.settings.hiddenProperties);
@@ -654,6 +679,7 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "show-temporary-properties",
+            icon: "clock",
             name: "Show Temporary Properties",
             checkCallback: withActiveFile(function(file) {
                 self.showTemporaryProperties(
@@ -663,6 +689,7 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "set-icon-color-preference",
+            icon: "palette",
             name: "Set Icon Color Preference",
             checkCallback: function(checking) {
                 var file = self.app.workspace.getActiveFile();
@@ -683,6 +710,7 @@ module.exports = class StyleshVault extends Plugin {
 
         this.addCommand({
             id: "clear-icon-color-preferences",
+            icon: "eraser",
             name: "Clear All Icon Color Preferences",
             callback: async function() {
                 self.settings.iconColorPreferences = {};
@@ -994,13 +1022,17 @@ module.exports = class StyleshVault extends Plugin {
 
         // file-open: handled entirely by _registerFileOpenHandler (no duplicate here)
 
-        this.registerEvent(this.app.vault.on("create", function(file) {
-            if (!(file instanceof TFile)) return;
-            setTimeout(function() {
-                var af = self.app.workspace.getActiveFile();
-                if (af && af.path === file.path) self.updateHiddenPropertiesCSS();
-            }, 100);
-        }));
+        // Registered after layout-ready: during startup Obsidian fires
+        // "create" once for every file in the vault.
+        this.app.workspace.onLayoutReady(function() {
+            self.registerEvent(self.app.vault.on("create", function(file) {
+                if (!(file instanceof TFile)) return;
+                setTimeout(function() {
+                    var af = self.app.workspace.getActiveFile();
+                    if (af && af.path === file.path) self.updateHiddenPropertiesCSS();
+                }, 100);
+            }));
+        });
 
         // ── Folder-icon migration on rename / move ────────────────────────
         // When a folder (or any item) is renamed or moved, Obsidian fires the
@@ -2820,6 +2852,7 @@ module.exports = class StyleshVault extends Plugin {
         var data = await this.loadData();
         this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
 
+        this._hasLegacyCache = !!(data && (data.imageCache || data.cacheTimestamps));
         delete this.settings.imageCache;
         delete this.settings.cacheTimestamps;
 
@@ -2906,6 +2939,8 @@ module.exports = class StyleshVault extends Plugin {
         // written exclusively by saveSettings() and must not be written here —
         // doing so caused a redundant data.json write on every image network
         // fetch (fetchAndCacheImage / fetchExternalSvgText).
+        // Never write before the read finished: that would drop saved entries.
+        if (this.cacheReady) await this.cacheReady;
         await this.saveBufferData();
     }
 
@@ -3075,6 +3110,9 @@ module.exports = class StyleshVault extends Plugin {
 
     async fetchExternalSvgText(url) {
         var cacheKey = "svg-text:" + url;
+
+        // Wait for buffer.json, so a cached icon is not downloaded again.
+        if (this.cacheReady) await this.cacheReady;
 
         if (this._isCacheEntryFresh(cacheKey)) return this.imageCache[cacheKey];
         if (this.pendingFetches.has(cacheKey))

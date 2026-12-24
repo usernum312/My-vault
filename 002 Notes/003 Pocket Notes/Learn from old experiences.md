@@ -4,6 +4,8 @@ Main Categories:
 cssclasses:
   - card
 icon: lucide-arrow-up-01
+Categories:
+  - "[[Improvement|Improvement]]"
 ---
 ```dataviewjs
 const folderPath = "003 Daily/003 The Diaries Log's";

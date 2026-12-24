@@ -89,7 +89,7 @@
   "enableStatusBar": true,
   "enableOfflineFallback": true,
   "tryWakeLockOnMobile": true,
-  "keepAliveInBackground": true,
+  "keepAliveInBackground": false,
   "showSystemNotification": true,
   "hideReferenceBtn": true,
   "displayReference": "sunrise",

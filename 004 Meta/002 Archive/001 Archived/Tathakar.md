@@ -31,4 +31,6 @@ link pages:
 ![](https://youtu.be/PZF-Dkzi4Lg?t=4930)
 ![](https://youtu.be/yqOJ8gDpgww?t=3606)
 ![](https://youtu.be/zTtENLhag6g?t=599)
+![المنجنيق و إبراهيم عليه السلام|التوكل](https://youtu.be/_yIwbLjDiS4) 
+[[قصة المنجنيق و إبراهيم عليه السلام|view-transcript: قصة المنجنيق و إبراهيم عليه السلام]]
 ![افكار لصدقات جارية](https://www.youtube.com/embed/nh7oxTVaVOA)

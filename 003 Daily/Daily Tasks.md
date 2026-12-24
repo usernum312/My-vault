@@ -8,7 +8,7 @@ icon: lucide-list-todo
 - [ ] العمل على [[log - {{date}}|مشروع --]]
 - [ ] الاستمرار في [[تعلم  --]]
 - [ ] الاستمرار في [[مشروع --]]
-- [ ] العمل على **التقرب من الله**
+- [ ] العمل على [[التقرب من الله]]
 - قرآن
 - [ ] <strong style='color: steelblue'>١٠ دقائق</strong> قراءة [[Quran|القرآن الكريم]] <!--   (@today after-isha 20m) -->
 - [ ] <strong style='color: steelblue'>٢٠ دقيقة</strong> حفظ [[Quran|القرآن الكريم]] <!-- (@today after-sunrise 40m) -->

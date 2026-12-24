@@ -394,7 +394,7 @@
     background-color: var(--background-primary) !important;
     color: var(--accent-color) !important;
   }
-  
   /* change icons color */
-  .pp-title-icon svg *, .icon-wrapper svg * { stroke: var(--accent-color) !important; }
+  
+  :is(.page-white, .page-manila, .page-blueprint, .page-black, .pen-white, .pen-blue, .pen-red, .pen-green, .pen-black, .pen-gray, .pen-purple, .pen-yellow) {.pp-title-icon svg *, .icon-wrapper svg * { stroke: var(--accent-color) !important; }}
 }

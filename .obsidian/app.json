@@ -1,4 +1,19 @@
 {
+  "mobileToolbarButtons": [
+    "editor:undo",
+    "editor:redo",
+    "editor:swap-line-up",
+    "editor:swap-line-down",
+    "editor:move-caret-left",
+    "editor:unindent-list",
+    "editor:toggle-bullet-list",
+    "editor:indent-list",
+    "editor:move-caret-right",
+    "editor:open-search-replace",
+    "editor:toggle-highlight",
+    "editor:toggle-bold",
+    "editor:toolbar-commands"
+  ],
   "mobileToolbarCommands": [
     "editor:undo",
     "editor:redo",
@@ -11,7 +26,9 @@
     "editor:move-caret-right",
     "editor:open-search-replace",
     "editor:toggle-highlight",
-    "editor:toggle-bold"
+    "editor:toggle-bold",
+    "editor:fold-all",
+    "editor:unfold-all"
   ],
   "trashOption": "local",
   "alwaysUpdateLinks": true,
@@ -25,12 +42,14 @@
   "rightToLeft": false,
   "openBehavior": "",
   "userIgnoreFilters": [
-    "004 Meta/004 Temple/"
+    "004 Meta/004 Temple/",
+    "003 Daily/002 Archived Diaries/"
   ],
   "tabSize": 4,
   "uriCallbacks": true,
   "livePreview": true,
   "showLineNumber": false,
   "showInlineTitle": true,
-  "newLinkFormat": "shortest"
+  "newLinkFormat": "shortest",
+  "newFileTemplate": "004 Meta/004 Temple/Quick Notes Tem.md"
 }

@@ -6,6 +6,7 @@ link pages:
   - "[[Tathakar]]"
 ---
 ###### [[some videos|فيديوهات محفوظة]]
+- [المفضلة - فيديوهات محفوظة/بلاي ليست خاصة بي](https://youtube.com/playlist?list=PLE-RnaGCGVX0)
 - [غض البصر - أولياء الله/قناة إعرف الاسلام](https://youtu.be/-Oo5ECb4m-A)
 - [القيام بعد الانتكاس - التوبة/قناة محمد الغليظ](https://youtu.be/cWvdFlH5E6M)
 - [كيف تعود الى القرآن - حفظ القرآن/ أحمد نفيس](https://youtu.be/VV1Vp-BBBTg)
