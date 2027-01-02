@@ -34,7 +34,7 @@
       "timeLeft": 1800,
       "isRunning": false,
       "endTime": null,
-      "lastResetDate": "2026-12-17"
+      "lastResetDate": "2026-12-30"
     },
     {
       "id": "b_1792041585358",
@@ -45,7 +45,7 @@
       "timeLeft": 1200,
       "isRunning": false,
       "endTime": null,
-      "lastResetDate": "2026-12-17"
+      "lastResetDate": "2026-12-30"
     },
     {
       "id": "b_1792041665114",
@@ -56,7 +56,7 @@
       "timeLeft": 900,
       "isRunning": false,
       "endTime": null,
-      "lastResetDate": "2026-12-17"
+      "lastResetDate": "2026-12-30"
     },
     {
       "id": "b_1792052342893",
@@ -67,7 +67,7 @@
       "timeLeft": 600,
       "isRunning": false,
       "endTime": null,
-      "lastResetDate": "2026-12-17"
+      "lastResetDate": "2026-12-30"
     },
     {
       "id": "b_1792052365276",
@@ -78,7 +78,7 @@
       "timeLeft": 600,
       "isRunning": false,
       "endTime": null,
-      "lastResetDate": "2026-12-17"
+      "lastResetDate": "2026-12-30"
     },
     {
       "id": "b_1792052416093",
@@ -87,9 +87,9 @@
       "durationMinutes": 10,
       "customColor": "",
       "timeLeft": 600,
-      "isRunning": false,
-      "endTime": null,
-      "lastResetDate": "2026-12-17"
+      "isRunning": true,
+      "endTime": 1798601543509,
+      "lastResetDate": "2026-12-30"
     },
     {
       "id": "b_1792437112199",
@@ -100,7 +100,7 @@
       "timeLeft": 600,
       "isRunning": false,
       "endTime": null,
-      "lastResetDate": "2026-12-17"
+      "lastResetDate": "2026-12-30"
     },
     {
       "id": "b_1794669072487",
@@ -108,10 +108,10 @@
       "categoryId": "cat_1792214524113",
       "durationMinutes": 10,
       "customColor": "",
-      "timeLeft": 599.146,
-      "isRunning": true,
-      "endTime": 1797515200777,
-      "lastResetDate": "2026-12-17"
+      "timeLeft": 600,
+      "isRunning": false,
+      "endTime": null,
+      "lastResetDate": "2026-12-30"
     }
   ]
 }

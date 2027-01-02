@@ -5,8 +5,7 @@ banner_y: 40
 cssclasses:
   - invert-dark
   - invert-banner
-  - metadata-clean
-  - page-black
+  - metadata-no-actions
 ---
 ```base
 views:

@@ -2,7 +2,6 @@
 icon: lucide-search
 cssclasses:
   - rtl-everything
-  - metadata-clean
   - center-everything
 ---
 ###### <span style="display:none; height:-10px;"></span>

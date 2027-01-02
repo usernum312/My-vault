@@ -66,6 +66,9 @@
   .metadata-property:focus-within {  box-shadow: 0 0 0 2px var(--accent-color-trans-absolute) !important;  }
   .cm-highlight, mark { background-color: var(--text-highlight-bg); }
   .metadata-content { background-color: var(--metadata-content); }
+
+  /* change icons color */
+  .icon-wrapper { --text-normal: var(--color-base-35); }
   }
   
   /* ================== ENHANCED IMAGE RECOLORING ================== */
@@ -394,7 +397,4 @@
     background-color: var(--background-primary) !important;
     color: var(--accent-color) !important;
   }
-  
-  /* change icons color */
-  .pp-title-icon svg *, .icon-wrapper svg * { stroke: var(--accent-color) !important; }
 }

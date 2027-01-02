@@ -5,7 +5,7 @@ cssclasses:
   - IBM-Plex-Font
   - metadata-no-plus
   - list-cards
-  - center-title
+  - center-titles
 banner: https://www.litmus.com/wp-content/uploads/2023/09/template_hero.svg
 icon: lucide-layout-grid
 link pages:
@@ -101,7 +101,7 @@ if (tasks.length > 0) {
 -  Side files
     - [[Azkaru]] [[Light exercise|ply sport]]
     - [[Interesting Topic]]
-    - [[My Tools]] [[Translator]]
+    - [[My Tools]] [[Book inclusions]]
     - [[MY Knowledge's]]
     - [[EnterTainment's]]
 - Pomodoro![[Pomodoro|Pomodoro]]

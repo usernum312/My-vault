@@ -25,7 +25,3 @@ views:
     name: Table
 
 ```
-
-> [!link]- Real Links (Base)
-> - [[Ai course]]
-> - [[JavaScript Course]]

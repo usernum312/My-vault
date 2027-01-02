@@ -13,7 +13,7 @@ cssclasses:
   - invert-banner
   - recolor-images
   - dashboard
-  - center-title
+  - center-titles
   - rm-lk-ln
 tags:
   - Type/External-Content/Internet

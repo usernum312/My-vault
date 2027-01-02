@@ -7,12 +7,16 @@ icon: lucide-list-todo
 - [ ] العمل على [[log - {{date}}|تعلم  --]]
 - [ ] العمل على [[log - {{date}}|مشروع --]]
 - [ ] الاستمرار في [[تعلم  --]]
-- [ ] الاستمرار في [[مشروع --]]
-- [ ] العمل على **التقرب من الله**
+- [ ] الاستمرار في [[مشروع  --]]
+- [ ] العمل على [[التقرب من الله]]
 - قرآن
-- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> قراءة [[Quran|القرآن الكريم]] <!--   (@today after-isha 20m) -->
-- [ ] <strong style='color: steelblue'>٢٠ دقيقة</strong> حفظ [[Quran|القرآن الكريم]] <!-- (@today after-sunrise 40m) -->
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> قراءة [[Quran|القرآن الكريم]] <!--   (@{{date}} after-isha 20m) -->
+- [ ] <strong style='color: steelblue'>٢٠ دقيقة</strong> حفظ [[Quran|القرآن الكريم]] <!-- (@{{date}} after-sunrise 40m) -->
+- [ ] <strong style='color: steelblue'>٢٠ دقيقة</strong> تثبيت [[Quran|القرآن الكريم]] <!-- (@{{date}} after-sunrise 40m) -->
 - مهام
-- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> جلسة [[Timelines|تأمل وتفكر]] <!-- (@today after-isha 60m) -->
-- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> قراءة [[003 Books|كتب مفيدة]] <!-- (@today after-asr 40m) -->
-- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> اداء [[Light exercise|رياضة خفيفة]] <!-- (@today after-sunrise 10m) -->
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> جلسة [[Timelines|تأمل وتفكر]] <!-- (@{{date}} after-isha 60m) -->
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> قراءة [[003 Books|كتب مفيدة]] <!-- (@{{date}} after-asr 40m) -->
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> اداء [[Light exercise|رياضة خفيفة]] <!-- (@{{date}} after-sunrise 10m) -->
+- أذكار
+- [ ] <strong style='color: steelblue'>١٠ دقائق</strong> الصلاة على [[El Rasoul Mohamed|النبي ﷺ]]
+- [ ] <strong style='color: steelblue'><span style="display: inline-block; transform: rotate(90deg);color: inherit !important; margin-right: 6px;">8</span> دقائق</strong>  ذكر الله **طيلة النهار**

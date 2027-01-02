@@ -1,6 +1,6 @@
 ---
 icon: lucide-languages
-ui: preview
+ui: edit
 link pages:
   - "[[Translator]]"
 Translate: true

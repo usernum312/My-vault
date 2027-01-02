@@ -130,15 +130,18 @@ body {
 }
 
 /* =====================================
-   Make Links in the title same color
+   Make Links in the <item> same color
    ===================================== */
-.markdown-preview-view :is(h1, h2, h3, h4, h5, h6) a {
-    color: inherit !important;
-}
+
+/* item: title */
+.markdown-preview-view :is(h1, h2, h3, h4, h5, h6) a,
+.HyperMD-header span:is(.cm-link, .cm-hmd-internal-link) *,
 span.cm-header:is(.cm-hmd-internal-link,.cm-link,.cm-url,.cm-formatting-link) {
     color: inherit !important;
 }
-.HyperMD-header span:is(.cm-link, .cm-hmd-internal-link) * {
+
+/* item: text */
+.sm-lk-tx-cl :is(a, .cm-hmd-internal-link,.cm-link,.cm-url,.cm-formatting-link) {
     color: inherit !important;
 }
 

@@ -1,7 +1,5 @@
 ---
 icon: https://www.svgrepo.com/show/329632/irib5.svg
-cssclasses:
-  - metadata-clean
 ---
 <!-- old icon: https://cdn-icons-png.flaticon.com/128/9988/9988512.png -->
 ```dataviewjs
@@ -84,7 +82,7 @@ cssclasses:
     
     const FAV_WEIGHT = 3;
     const NORM_WEIGHT = 1;
-    const RESUME_WEIGHT = 15;
+    const RESUME_WEIGHT = 20;
     let totalWeight = 0;
     
     const weighted = surahs.map(s => {

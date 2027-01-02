@@ -1,13 +1,13 @@
 ---
 icon: lucide-tv-minimal-play
-banner: https://www.tubebuddy.com/wp-content/uploads/2023/01/10-Reasons-to-Start-a-YouTube-Channel-Right-Now-2048x1365.jpg
+banner: https://web.archive.org/web/20240226225948if_/https://www.tubebuddy.com/wp-content/uploads/2023/01/10-Reasons-to-Start-a-YouTube-Channel-Right-Now-2048x1365.jpg
 banner_y: 105
 cssclasses:
   - pen-red
   - color-images
   - page-black
-  - center-title
-  - center-paragraph
+  - center-titles
+  - center-paragraphs
   - dashboard
   - metadata-no-actions
   - rm-lk-bg

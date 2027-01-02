@@ -7,6 +7,9 @@ cssclasses:
   - metadata-no-actions
 aliases:
   - تضمينات الكتب
+icon: lucide-book-copy
+link pages:
+  - "[[003 Books|Books]]"
 ---
 ### الداء والدواء
 <iframe src="https://archive.org/details/20240718_20240718_1256" width="100%" height="444" style="border: none; border-radius: 8px; background-color: steelblue;"></iframe>

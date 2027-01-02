@@ -1,5 +1,18 @@
 {
-  "sessions": [],
-  "activeId": null,
+  "sessions": [
+    {
+      "id": "1798355555819",
+      "name": "Default Conversation",
+      "systemPrompt": "",
+      "messages": [],
+      "isTemporary": false,
+      "needsNaming": false,
+      "createdAt": 1798355555819,
+      "lastModified": 1798355555819,
+      "input": "",
+      "pendingAttachmentsMeta": []
+    }
+  ],
+  "activeId": "1798355555819",
   "codeBlockCache": {}
 }

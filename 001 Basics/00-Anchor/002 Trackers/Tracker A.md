@@ -1,10 +1,10 @@
 ---
 banner: https://img.inform.kz/kazinform-photobank/media/2025-03-19/f1329b32-f203-427c-8291-0471ae47d4ab.webp
 icon: lucide-line-chart
-ui: preview
+ui: preview-force
 cssclasses:
   - card
-  - center-title
+  - center-titles
   - dashboard
   - metadata-no-plus
 link pages:
@@ -270,7 +270,7 @@ bulletBox.createDiv({cls:"q-bullet-title",text:"التقدم في ختم كتا�
 
 let monthStart=currentMonth.startOf("year");
 let monthEnd=currentMonth.endOf("year");
-let monthPages2=pages.where(p=> p.file.name>=monthStart.toFormat("yyyy-MM-dd") && p.file.name<=monthEnd.toFormat("yyyy-MM-dd"));
+let monthPages2=pages.where(p=> p.file.name);
 
 let total=0;
 monthPages2.forEach(p=>{ total+=p["Number of Pages (reading)"]||0; });
@@ -278,7 +278,7 @@ let target=604; let percent=Math.min((total/target)*100,100);
 let barContainer=bulletBox.createDiv({cls:"q-bullet-container"});
 barContainer.createDiv({ cls:"q-bullet-bar", attr:{style:`width:${percent}%`} });
 let stats=bulletBox.createDiv({cls:"q-bullet-stats"});
-stats.createSpan({text:`المجموع: ${total}`}); stats.createSpan({text:`${percent.toFixed(1)}%`});
+stats.createSpan({text:`المجموع: ${total.toFixed(1)}`}); stats.createSpan({text:`${percent.toFixed(1)}%`});
 
 ```
 
@@ -537,7 +537,7 @@ bulletBox.createDiv({cls:"q-bullet-title",text:"التقدم في حفظ كلا�
 
 let yearStart=currentMonth.startOf("year");
 let yearEnd=currentMonth.endOf("year");
-let monthPages2=bpages.where(p=> p.file.name>=yearStart.toFormat("yyyy-MM-dd") && p.file.name<=yearEnd.toFormat("yyyy-MM-dd"));
+let monthPages2=bpages.where(p=> p.file.name);
 
 let total=0;
 monthPages2.forEach(p=>{ total+=p["Number of Pages (Memorizing)"]||0; });

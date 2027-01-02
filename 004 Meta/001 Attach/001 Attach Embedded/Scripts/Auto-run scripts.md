@@ -1,10 +1,8 @@
 ---
 icon: lucide-cog
-cssclasses:
-  - metadata-clean
 ---
 ```dataviewjs
-// 1. كود : نقل المذكرات القديمة (صامت تماماً)
+// 1. كود : نقل المذكرات القديمة
 const DiariesFolder = "003 Daily/001 Active Diaries";
 const archiveFolder = "003 Daily/002 Archived Diaries";
 const threeDaysAgo = moment().subtract(10, 'days');
@@ -28,7 +26,7 @@ if (files.length > 0) {
 }
 ```
 ```dataviewjs
-// 2. كود : نقل ملفات Snippet (صامت تماماً)
+// 2. كود : نقل ملفات Snippet
 const sourceFolder = "002 Notes/001 Notes";
 const archiveFolder = "002 Notes/001 Notes";
 
@@ -58,7 +56,7 @@ if (snippetFiles.length > 0) {
 }
 ```
 ```dataviewjs
-// 2.5 كود : نقل ملفات التوثيق (صامت تماماً)
+// 2.5 كود : نقل ملفات التوثيق
 const sourceFolder = "002 Notes/001 Notes";
 const archiveFolder = "004 Meta/002 Archive/002 Olders/Old Topics";
 
@@ -87,7 +85,7 @@ if (snippetFiles.length > 0) {
 }
 ```
 ```dataviewjs
-// 3. كود : نقل ملفات Log (صامت تماماً)
+// 3. كود : نقل ملفات Log
 const sourceFolder = '002 Notes/001 Notes';
 const targetFolder = '002 Notes/002 Lessons/Logs';
 
@@ -122,7 +120,7 @@ if (logFiles.length > 0) {
 }
 ```
 ```dataviewjs
-// 4. كود : ملء ملفات Log الفارغة (صامت تماماً)
+// 4. كود : ملء ملفات Log الفارغة
 const logsFolder = '002 Notes/002 Lessons/Logs';
 const templateFile = 'Learning Log Tem.md';
 
@@ -188,7 +186,7 @@ if (diaryFiles.length > 0) {
 }
 ```
 ```dataviewjs
-// 6. كود : ملء ملفات Log الفارغة (صامت تماماً) - مع Dia prefix
+// 6. كود : ملء ملفات Log الفارغة - مع Dia prefix
 const logsFolder = "003 Daily/003 The Diaries Log's";
 const templateFile = 'Daily Log Tem.md';
 
@@ -453,8 +451,8 @@ if (lastRun !== today) {
 const todayDash = moment().format("YYYY-MM-DD");
 const todayParts = moment().format("MMM DD YYYY");
 
-const dictionary = ["note-fold", "search", "vConsole", "theme", "communityPluginSortOrder", "pdfjs.sidebarView", "file-explorer-unfold", "last-plugin-update-check"];
-const excludes = ["Book inclusions", "Interesting Topic"];
+const dictionary = ["note-fold", "search", "vConsole", "theme", "communityPluginSortOrder", "new-notes", "pdfjs.sidebarView", "file-explorer-unfold", "last-plugin-update-check", "last-startup", "base-font-size", "mermaid-vault-trust", "recent-vaults"];
+const excludes = ["Book inclusions"];
 const keysToDelete = [];
 
 const dateDashRegex = /\d{4}-\d{2}-\d{2}/;
@@ -503,27 +501,7 @@ if (deletedCount > 0) {
 }
 ```
 ```dataviewjs
-// 12. ماحي الباكلينكس: حذف الواجهة الخاصة بالروابط الخلفية فور ظهورها
-function closeBacklinksLeaf() {
-    app.workspace.iterateAllLeaves(leaf => {
-        if (leaf.view && typeof leaf.view.getViewType === "function" && leaf.view.getViewType() === "backlink") {
-            leaf.detach();
-        }
-    });
-}
-
-closeBacklinksLeaf();
-
-const layoutChangeRef = app.workspace.on("layout-change", () => {
-    closeBacklinksLeaf();
-});
-
-dv.container.onunload = () => {
-    app.workspace.offref(layoutChangeRef);
-};
-```
-```dataviewjs
-// 13. مهيئ الورك سبيس: جعل الورك سبيس بتاريخ اليوم
+// 12. مهيئ الورك سبيس: جعل الورك سبيس بتاريخ اليوم
 const lastRun = localStorage.getItem("daily_cleaner_last_run");
 const todayDate = moment().format("YYYY-MM-DD");
 const filePath = ".obsidian/workspaces.json";
@@ -547,7 +525,7 @@ async function updateWorkspaceDate() {
         ) {
             if (node.state.state.file.startsWith("003 Daily/001 Active Diaries/")) {
                 node.state.state.file = `003 Daily/001 Active Diaries/${today}.md`;
-                node.title = today;
+                node.state.title = today;
             }
         }
         for (const key in node) {
@@ -567,6 +545,39 @@ async function updateWorkspaceDate() {
         updateMainNodes(wsPlugin.instance.workspaces.Diary.main);
     }
     //console.log("تم تحديث مساحة العمل");
+    
+    const inst = app.internalPlugins?.plugins?.workspaces?.instance;
+
+		function eachLeaf(node, fn) {
+		    if (!node || typeof node !== "object") return;
+		    if (node.type === "leaf") fn(node);
+		    Object.values(node).forEach(child => eachLeaf(child, fn));
+		}
+		
+		if (inst && !inst.keepRightFiles) {
+		    inst.keepRightFiles = true;
+		    const originalSave = inst.saveData;
+		
+		    inst.saveData = async function (...args) {
+		        try {
+		            const path = `${app.vault.configDir}/workspaces.json`;
+		            const old = JSON.parse(await app.vault.adapter.read(path));
+		            const before = new Map();
+		            eachLeaf(old.workspaces?.Diary?.right, leaf => before.set(leaf.id, leaf.state?.state));
+		
+		            eachLeaf(this.workspaces?.Diary?.right, leaf => {
+		                const was = before.get(leaf.id);
+		                const now = leaf.state?.state;
+		                if (!was || !now) return;
+		                if ("file" in was) now.file = was.file;
+		                else delete now.file;
+		            });
+		        } catch (e) {
+		            console.error(e);
+		        }
+		        return originalSave.apply(this, args);
+		    };
+		}
 }
 
 if (lastRun !== todayDate) {
@@ -574,7 +585,7 @@ if (lastRun !== todayDate) {
 }
 ```
 ```dataviewjs
-// 14. منظف الورك سبيس: حذف الملفات القديمه التي تزيد عن 9
+// 13. منظف الورك سبيس: حذف الملفات القديمه التي تزيد عن تسعة
 const workspacePaths = [ ".obsidian/workspace.json",  ".obsidian/workspace-mobile.json" ];
 
 async function cleanLastOpenFiles() {
@@ -622,7 +633,7 @@ window.workspaceCleanerInterval = setInterval(() => {
 }, WORK_TIME);
 ```
 ```dataviewjs
-// 15. منظم المهملات: وضع الملفات المهمله داخل المجلد junk
+// 14. منظم المهملات: وضع الملفات المهمله داخل المجلد junk
 const adapter = app.vault.adapter;
 const trashPath = '.trash';
 const junkPath = '.trash/junk';
@@ -669,7 +680,7 @@ const junkPath = '.trash/junk';
 })();
 ```
 ```dataviewjs
-// 16. مجدد المهام: تجديد المهام المنجزه الى مهام فارغه
+// 15. مجدد المهام: تجديد المهام المنجزه الى مهام فارغه
 const todayDate = moment().format("YYYY-MM-DD");
 const lastRun = localStorage.getItem("daily_cleaner_last_run");
 const target = "003 Daily/Daily Tasks.md";
@@ -684,11 +695,10 @@ if (lastRun !== todayDate) {
 }
 ```
 ```dataviewjs
-// 17. منظف الأيام: التخلص من الايام الضائعة
+// 16. منظف الأيام: التخلص من الايام الضائعة
 const lastRun = localStorage.getItem("daily_cleaner_last_run");
-const todayDate = moment().format("YYYY-MM-DD");
-const sourceFolder = "003 Daily/002 Archived Diaries";
-const targetFolder = ".trash/002 Archived Diaries/Lost Days";
+const todayDate = moment().format("YYYY-MM-DD");const sourceFolder = "003 Daily/002 Archived Diaries";
+const targetFolder = ".trash/Archived/Lost Days";
 
 const dateRegex = /\b\d{4}-\d{2}-\d{2}\b/;
 
@@ -733,33 +743,27 @@ async function  moveLostDays() {
 }
 if (lastRun !== todayDate) {
     moveLostDays();
-	new Notice(`✓ تم`);
+	  new Notice(`✓ تم`);
     localStorage.setItem("daily_cleaner_last_run", todayDate);
 }
 ```
-<!--```dataviewjs
-// 99. كود : نقل المذكرات المؤرشفة (صامت تماماً)
-const DiariesFolder = "003 Daily/002 Archived Diaries";
-const archiveFolder = ".trash/002 Archived Diaries";
-const threeDaysAgo = moment().subtract(20, 'days');
-
-const files = app.vault.getFiles()
-    .filter(file => file.path.includes(DiariesFolder))
-    .filter(file => {
-        const dateMatch = file.name.match(/(\d{4}-\d{2}-\d{2})/);
-        if (dateMatch) {
-            const fileDate = moment(dateMatch[1]);
-            return fileDate.isBefore(threeDaysAgo);
+```dataviewjs
+/* 17. ماحي الباكلينكس: حذف الواجهة الخاصة بالروابط الخلفية فور ظهورها
+function closeBacklinksLeaf() {
+    app.workspace.iterateAllLeaves(leaf => {
+        if (leaf.view && typeof leaf.view.getViewType === "function" && leaf.view.getViewType() === "backlink") {
+            leaf.detach();
         }
-        return false;
     });
-
-if (files.length > 0) {
-    for (const file of files) {
-        const newPath = file.path.replace(DiariesFolder, archiveFolder);
-        await app.vault.rename(file, newPath);
-        console.log(`✓ تم نقل: ${file.name}`);
-    }
-    new Notice(`✓ تم نقل ${files.length} مذكرة قديمة`);
 }
-```-->
+
+closeBacklinksLeaf();
+
+const layoutChangeRef = app.workspace.on("layout-change", () => {
+    closeBacklinksLeaf();
+});
+
+dv.container.onunload = () => {
+    app.workspace.offref(layoutChangeRef);
+};*/
+```

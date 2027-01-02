@@ -1,5 +1,4 @@
 ---
-Translate: true
 icon: lucide-list-todo
 link pages:
   - "[[Archived Quest's]]"
@@ -13,6 +12,8 @@ aliases:
   - to-do
   - todo
 ---
+###### [[Kanban|kanban Tasks]]
+![[Kanban]]
 ###### [[READY|Current]]
 - none
 ###### [[Archived Quest's|Later]]

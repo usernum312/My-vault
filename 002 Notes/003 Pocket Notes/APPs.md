@@ -1,7 +1,7 @@
 ---
 cssclasses:
   - metadata-no-actions
-  - center-title
+  - center-titles
 ui: preview-force
 icon: lucide-grid
 link pages:

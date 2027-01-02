@@ -6,7 +6,7 @@ cssclasses:
   - page-grid
   - center-images
   - dashboard
-  - center-title
+  - center-titles
   - metadata-no-actions
 node_size: 20
 icon: lucide-timer-reset

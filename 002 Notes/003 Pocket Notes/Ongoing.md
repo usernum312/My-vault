@@ -1,4 +1,6 @@
 ---
+Categories:
+  - "[[Improvement|Improvement]]"
 Topic: Ongoing work
 icon: lucide-fish-symbol
 Main Categories:
@@ -17,7 +19,7 @@ views:
         - file.folder != "002 Notes/002 Lessons/00-Matts/Books"
     order:
       - file.name
-      - file.mtime
+      - Status
     cardSize: 210
     image: note.banner
     imageAspectRatio: 0.5

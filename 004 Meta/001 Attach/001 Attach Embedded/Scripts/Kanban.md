@@ -1,5 +1,4 @@
 ---
-ui: preview-force
 icon: lucide-kanban-square
 ---
 ```dataviewjs
@@ -508,12 +507,12 @@ render();
 {
   "columns": [
     {
-      "id": "col-init-1",
-      "title": "Daily Quests",
+      "id": "col-1798830686143-1",
+      "title": "Ongoing",
       "tasks": []
     },
     {
-      "id": "col-init-2",
+      "id": "col-1798830687058-2",
       "title": "Done",
       "tasks": []
     }

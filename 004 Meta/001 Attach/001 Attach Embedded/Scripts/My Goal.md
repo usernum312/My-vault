@@ -1,7 +1,4 @@
 ---
-cssclasses:
-  - 
-  - metadata-clean
 icon: lucide-medal
 ---
 ###### <span style="display: none">section 1</span>

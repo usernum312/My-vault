@@ -3,7 +3,7 @@ icon: lucide-contact
 Categories:
   - "[[Motivation|تحفيز]]"
 cssclasses:
-  - rtl-title
+  - rtl-titles
   - rtl-metadata
 ---
 ## أريد أن أكون

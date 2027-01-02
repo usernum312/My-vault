@@ -1,6 +1,8 @@
 ---
 Categories:
   - "[[Technical Doc's|Technical Doc's]]"
+link pages:
+  - "[[obsidian plugins]]"
 ---
 
 **Plugin name:** vconsole

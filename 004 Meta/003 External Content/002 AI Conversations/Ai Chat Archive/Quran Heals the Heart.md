@@ -2,6 +2,8 @@
 tags:
   - Type/External-Content/Ai-Conversations
 icon: lucide-bot-message-square
+link pages:
+  - "[[Quran]]"
 ---
 
 # القران شفاء

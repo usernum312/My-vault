@@ -2,10 +2,9 @@
   "accentColor": "#235f8c",
   "cssTheme": "Vanilla AMOLED",
   "enabledCssSnippets": [
-    "Callouts Clink",
-    "Cards & Grids",
+    "Callouts",
     "Cool Sidebar",
-    "Frontier",
+    "Fontier",
     "Layouts",
     "Neon Vault",
     "Pens and Pages",

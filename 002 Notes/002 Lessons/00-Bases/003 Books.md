@@ -25,11 +25,12 @@ Categories:
   - "[[Interesting|Interesting]]"
 link pages:
   - "[[Book library]]"
-  - "[[Quran]]"
+  - "[[Book inclusions]]"
 Main Categories:
   - Learn
   - Project
-link source: "[فتح الكتاب](android-app://com.rajarsheechatterjee.LNReader)"
+link source:
+  - "[فتح المكتبة](android-app://com.rajarsheechatterjee.LNReader)"
 ---
 > <span style="font-size: 1.1rem; color: gold;">GOOL:</span> [read](android-app://com.rajarsheechatterjee.LNReader) everyday even read just one page
 > ***
@@ -41,7 +42,6 @@ views:
       and:
         - file.folder.startsWith("002 Notes/002 Lessons/00-Matts/Books")
     order:
-      - tags
       - Topic
     image: note.banner
     cardSize: 340

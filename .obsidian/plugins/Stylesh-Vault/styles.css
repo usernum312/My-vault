@@ -651,7 +651,7 @@
    ============================================================ */
 
 .icon-image img {
-    opacity: 0;
+    opacity: 1;
     transition: opacity 0.3s ease;
 }
 
@@ -782,7 +782,7 @@
   padding-right: var(--right-left-padding-icon,1.5em);
   padding-left: var(--right-left-padding-icon,1.5em);
 }
-:not(:has(.center-title)):not(:has(.center-everything)) :is(.cm-scroller, .markdown-preview-view):not(:has(.banner-image:not(:empty))):not(:has(:is(.cm-sizer, .markdown-preview-sizer) > .banner-image:not(:empty))):has(.icon-image:not(:empty)) > :is(.cm-sizer, .markdown-preview-sizer) {
+:not(:has(.center-titles)):not(:has(.center-everything)) :is(.cm-scroller, .markdown-preview-view):not(:has(.banner-image:not(:empty))):not(:has(:is(.cm-sizer, .markdown-preview-sizer) > .banner-image:not(:empty))):has(.icon-image:not(:empty)) > :is(.cm-sizer, .markdown-preview-sizer) {
     margin-top: 0px !important;
 }
 /* ai suggestion
@@ -795,26 +795,26 @@
     padding-right: var(--right-left-padding-icon, 1.5em);
     padding-left: var(--right-left-padding-icon, 1.5em);
 }
-:not(:has(> .center-title)):not(:has(.center-everything)) .cm-scroller:not(:has(> .banner-image:not(:empty))):not(:has(.cm-sizer > .banner-image:not(:empty))):has(.icon-image:not(:empty)) > .cm-sizer,
-:not(:has(> .center-title)):not(:has(.center-everything)) .markdown-preview-view:not(:has(> .banner-image:not(:empty))):not(:has(.markdown-preview-sizer > .banner-image:not(:empty))):has(.icon-image:not(:empty)) > .markdown-preview-sizer {
+:not(:has(> .center-titles)):not(:has(.center-everything)) .cm-scroller:not(:has(> .banner-image:not(:empty))):not(:has(.cm-sizer > .banner-image:not(:empty))):has(.icon-image:not(:empty)) > .cm-sizer,
+:not(:has(> .center-titles)):not(:has(.center-everything)) .markdown-preview-view:not(:has(> .banner-image:not(:empty))):not(:has(.markdown-preview-sizer > .banner-image:not(:empty))):has(.icon-image:not(:empty)) > .markdown-preview-sizer {
     margin-top: 0px !important;
 }
   /*---- center ----*/
-:is(.center-title, .center-everything):not(:has(.banner-image)):has(.icon-image:not(:empty)) .icon-image {
+:is(.center-titles, .center-everything):not(:has(.banner-image)):has(.icon-image:not(:empty)) .icon-image {
   margin-top: 0px !important;
 }
-.center-title:not(:has(.banner-image)):has(.icon-image:not(:empty)) :is(.cm-scroller, .markdown-preview-sizer),
+.center-titles:not(:has(.banner-image)):has(.icon-image:not(:empty)) :is(.cm-scroller, .markdown-preview-sizer),
 .center-everything:not(:has(.banner-image)):has(.icon-image:not(:empty)) :is(.cm-scroller, .markdown-preview-sizer) {
     margin-top: 20px !important;
 }
-:is(.center-title, .center-everything):not(:has(.banner-image)):has(.icon-image:not(:empty)) .cm-scroller .icon-image {
+:is(.center-titles, .center-everything):not(:has(.banner-image)):has(.icon-image:not(:empty)) .cm-scroller .icon-image {
   margin-top: -19px !important;
 }
 /* ___________ icon inline title ___________ */
-:is(.markdown-preview-view):not(.center-title):not(.center-everything):has(.icon-in-title):has(.banner-image:not(:empty)) :is(.cm-scroller .icon-image, .markdown-preview-view .icon-image) {
+:is(.markdown-preview-view):not(.center-titles):not(.center-everything):has(.icon-in-title):has(.banner-image:not(:empty)) :is(.cm-scroller .icon-image, .markdown-preview-view .icon-image) {
     margin-top: calc(var(--banner-height) + var(--top-margin-icon) + 12px);
 }
-:is(.markdown-source-view):not(.center-title):not(.center-everything):has(.icon-in-title):has(.banner-image:not(:empty)) :is(.cm-scroller .icon-image, .markdown-preview-view .icon-image) {
+:is(.markdown-source-view):not(.center-titles):not(.center-everything):has(.icon-in-title):has(.banner-image:not(:empty)) :is(.cm-scroller .icon-image, .markdown-preview-view .icon-image) {
     margin-top: calc(var(--banner-height) + var(--top-margin-icon) + 5px);
 }
 :has(.icon-in-title):has(.banner-image:not(:empty)) :is(.inline-title) {

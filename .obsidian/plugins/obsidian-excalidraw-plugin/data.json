@@ -200,6 +200,7 @@
   "compatibilityMode": false,
   "compress": true,
   "copyFrameLinkByName": false,
+  "copyImageReference": {},
   "copyLinkToElemenetAnchorTo100": true,
   "cropFolder": "",
   "cropPrefix": "cropped_",
@@ -2122,7 +2123,7 @@
         "status": "unpublished"
       }
     ],
-    "source": "https://github.com/zsviczian/obsidian-excalidraw-plugin/releases/tag/2.29.4",
+    "source": "https://github.com/zsviczian/obsidian-excalidraw-plugin/releases/tag/2.30.1",
     "type": "excalidrawlib",
     "version": 2
   },
@@ -2519,7 +2520,7 @@
   "pngExportScale": 1,
   "previewImageType": "SVGIMG",
   "previewMatchObsidianTheme": false,
-  "previousRelease": "2.30.1",
+  "previousRelease": "2.30.2",
   "rank": "Bronze",
   "removeTransclusionQuoteSigns": true,
   "renderImageInHoverPreviewForMDNotes": false,

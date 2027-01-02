@@ -3,8 +3,7 @@
 	"name": "Stylesh Vault",
 	"version": "1.1.1",
 	"minAppVersion": "1.1.0",
-	"description": "hide note properties and make your vault more fun: add icon, banners, homepage, ui auto:preview, edit..",
+	"description": "make your vault more fun: add icons, banners, ui auto:preview, edit..",
 	"author": "Noname",
-	"authorUrl": "",
 	"isDesktopOnly": false
 }

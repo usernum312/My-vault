@@ -1,7 +1,5 @@
 ---
 icon: lucide-list-collapse
-cssclasses:
-  - metadata-clean
 ---
 ```dataviewjs
 const container = dv.container.closest('.zebra-tasks') || document;

@@ -52,7 +52,7 @@ class TaskSuggest extends EditorSuggest {
       const label = clean(raw);
       if (!label || seen.has(label)) continue;
       seen.add(label);
-      out.push({ raw, label, key: norm(label) });
+      out.push({ raw, label, key: norm(raw) });
     }
 
     this.tasks = out;

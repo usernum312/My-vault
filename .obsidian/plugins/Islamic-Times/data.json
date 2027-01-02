@@ -89,10 +89,10 @@
   "enableStatusBar": true,
   "enableOfflineFallback": true,
   "tryWakeLockOnMobile": true,
-  "keepAliveInBackground": true,
+  "keepAliveInBackground": false,
   "showSystemNotification": true,
   "hideReferenceBtn": true,
-  "displayReference": "sunrise",
+  "displayReference": "lastThird",
   "enableDailyNotes": true,
   "dailyNotesFolder": "003 Daily/001 Active Diaries",
   "dailyNotesDateFormat": "gregorian",
@@ -115,8 +115,5 @@
   "fetchMode": "monthly",
   "hijriOffset": 0,
   "hijriOffsetEnabled": true,
-  "soloUpReminder": true,
-  "openIslamicNoteInNewTab": false,
-  "hideScrollbars": true,
   "supplications.morning.audioPath": "004 Meta/001 Attach/002 Attachment media/SNDs/Sounds/Assets/morning.m4a"
 }

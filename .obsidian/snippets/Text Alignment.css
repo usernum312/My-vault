@@ -5,24 +5,24 @@
 /* Individual RTL Classes */
 
 /* Reading View */
-.rtl-title .inline-title,
-.markdown-rendered.rtl-title h1,
-.markdown-rendered.rtl-title h2,
-.markdown-rendered.rtl-title h3,
-.markdown-rendered.rtl-title h4,
-.markdown-rendered.rtl-title h5,
-.markdown-rendered.rtl-title h6 {
+.rtl-titles .inline-title,
+.markdown-rendered.rtl-titles h1,
+.markdown-rendered.rtl-titles h2,
+.markdown-rendered.rtl-titles h3,
+.markdown-rendered.rtl-titles h4,
+.markdown-rendered.rtl-titles h5,
+.markdown-rendered.rtl-titles h6 {
     direction: rtl;
     text-align: right;
 }
 /* Reading View */
-.markdown-rendered.rtl-paragraph p {
+.markdown-rendered.rtl-paragraphs p {
     direction: rtl;
     text-align: right;
 }
 
 /* Live Preview */
-.cm-content.rtl-paragraph .cm-line:not(.cm-header):not(.cm-list-item) {
+.cm-content.rtl-paragraphs .cm-line:not(.cm-header):not(.cm-list-item) {
     direction: rtl;
     text-align: right;
 }
@@ -30,52 +30,52 @@
 /* ================= RTL LIST ================= */
 
 /* Reading View */
-.markdown-rendered.rtl-list ul,
-.markdown-rendered.rtl-list ol,
-.markdown-rendered.rtl-list li {
+.markdown-rendered.rtl-lists ul,
+.markdown-rendered.rtl-lists ol,
+.markdown-rendered.rtl-lists li {
     direction: rtl;
     text-align: right;
     padding-right: 20px;
     padding-left: 0;
 }
-.markdown-rendered.rtl-list ul,
-.markdown-rendered.rtl-list ol {
+.markdown-rendered.rtl-lists ul,
+.markdown-rendered.rtl-lists ol {
     direction: rtl;
     text-align: right;
     padding-right: 1.5em;
     padding-left: 0;
 }
 /* Live Preview */
-.cm-content.rtl-list .cm-list-item {
+.cm-content.rtl-lists .cm-list-item {
     direction: rtl;
     text-align: right;
 }
 
 /* move bullet visually */
-.cm-content.rtl-list .cm-formatting-list {
+.cm-content.rtl-lists .cm-formatting-list {
     margin-left: 0;
     margin-right: 6px;
 }
 /* ================= RTL CHECKLIST ================= */
 
 /* Reading View */
-.markdown-rendered.rtl-checklist .task-list-item {
+.markdown-rendered.rtl-checklists .task-list-item {
     direction: rtl;
     text-align: right;
 }
 
-.markdown-rendered.rtl-checklist .task-list-item-checkbox {
+.markdown-rendered.rtl-checklists .task-list-item-checkbox {
     margin-right: 0;
     margin-left: 8px;
 }
 
 /* Live Preview */
-.cm-content.rtl-checklist .cm-list-item {
+.cm-content.rtl-checklists .cm-list-item {
     direction: rtl;
     text-align: right;
 }
 
-.cm-content.rtl-checklist input[type="checkbox"] {
+.cm-content.rtl-checklists input[type="checkbox"] {
     margin-right: 0;
     margin-left: 8px;
 }
@@ -102,7 +102,7 @@
     margin-left: 8px !important;
 }
 /* rtl icons */
-:is(.rtl-everything, .rtl-title):not(:has(.inline-title-is-rtl)) :is(.icon-wrapper, pp-title-icon) {
+:is(.rtl-everything, .rtl-titles):not(:has(.inline-title-is-rtl)) :is(.icon-wrapper, pp-title-icon) {
     direction: rtl;
     padding-right: var(--right-padding-icon, 16px) !important;
 }
@@ -118,24 +118,24 @@
 /* Individual ltr Classes */
 
 /* Reading View */
-.ltr-title .inline-title,
-.markdown-rendered.ltr-title h1,
-.markdown-rendered.ltr-title h2,
-.markdown-rendered.ltr-title h3,
-.markdown-rendered.ltr-title h4,
-.markdown-rendered.ltr-title h5,
-.markdown-rendered.ltr-title h6 {
+.ltr-titles .inline-title,
+.markdown-rendered.ltr-titles h1,
+.markdown-rendered.ltr-titles h2,
+.markdown-rendered.ltr-titles h3,
+.markdown-rendered.ltr-titles h4,
+.markdown-rendered.ltr-titles h5,
+.markdown-rendered.ltr-titles h6 {
     direction: ltr;
     text-align: left;
 }
 /* Reading View */
-.markdown-rendered.ltr-paragraph p {
+.markdown-rendered.ltr-paragraphs p {
     direction: ltr;
     text-align: left;
 }
 
 /* Live Preview */
-.cm-content.ltr-paragraph .cm-line:not(.cm-header):not(.cm-list-item) {
+.cm-content.ltr-paragraphs .cm-line:not(.cm-header):not(.cm-list-item) {
     direction: ltr;
     text-align: left;
 }
@@ -143,52 +143,52 @@
 /* ================= LTR LIST ================= */
 
 /* Reading View */
-.markdown-rendered.ltr-list ul,
-.markdown-rendered.ltr-list ol,
-.markdown-rendered.ltr-list li {
+.markdown-rendered.ltr-lists ul,
+.markdown-rendered.ltr-lists ol,
+.markdown-rendered.ltr-lists li {
     direction: ltr;
     text-align: left;
     padding-right: 20px;
     padding-left: 0;
 }
-.markdown-rendered.ltr-list ul,
-.markdown-rendered.ltr-list ol {
+.markdown-rendered.ltr-lists ul,
+.markdown-rendered.ltr-lists ol {
     direction: ltr;
     text-align: left;
     padding-right: 1.5em;
     padding-left: 0;
 }
 /* Live Preview */
-.cm-content.ltr-list .cm-list-item {
+.cm-content.ltr-lists .cm-list-item {
     direction: ltr;
     text-align: left;
 }
 
 /* move bullet visually */
-.cm-content.ltr-list .cm-formatting-list {
+.cm-content.ltr-lists .cm-formatting-list {
     margin-left: 0;
     margin-right: 6px;
 }
 /* ================= LTR CHECKLIST ================= */
 
 /* Reading View */
-.markdown-rendered.ltr-checklist .task-list-item {
+.markdown-rendered.ltr-checklists .task-list-item {
     direction: ltr;
     text-align: left;
 }
 
-.markdown-rendered.ltr-checklist .task-list-item-checkbox {
+.markdown-rendered.ltr-checklists .task-list-item-checkbox {
     margin-right: 0;
     margin-left: 8px;
 }
 
 /* Live Preview */
-.cm-content.ltr-checklist .cm-list-item {
+.cm-content.ltr-checklists .cm-list-item {
     direction: ltr;
     text-align: left;
 }
 
-.cm-content.ltr-checklist input[type="checkbox"] {
+.cm-content.ltr-checklists input[type="checkbox"] {
     margin-right: 0;
     margin-left: 8px;
 }
@@ -215,7 +215,7 @@
     margin-left: 8px !important;
 }
 /* ltr icons */
-:is(.ltr-everything, .ltr-title) :is(.icon-wrapper, pp-title-icon) {
+:is(.ltr-everything, .ltr-titles) :is(.icon-wrapper, pp-title-icon) {
     direction: ltr;
     padding-right: var(--right-padding-icon, 16px) !important;
 }
@@ -233,78 +233,78 @@
 }
 /* Center Titles - Works in both views */
 /* Center Title - FIXED for inline title */
-.center-title .inline-title,
-.markdown-source-view.center-title .inline-title,
-.markdown-preview-view.center-title .inline-title,
-.center-title h1,
-.center-title .cm-header-1,
-.center-title h2,
-.center-title .cm-header-2,
-.center-title h3,
-.center-title .cm-header-3,
-.center-title h4,
-.center-title .cm-header-4,
-.center-title h5,
-.center-title .cm-header-5,
-.center-title h6,
-.center-title .cm-header-6,
-.markdown-source-view.center-title .cm-header,
-.markdown-preview-view.center-title h1,
-.markdown-preview-view.center-title h2,
-.markdown-preview-view.center-title h3,
-.markdown-preview-view.center-title h4,
-.markdown-preview-view.center-title h5,
-.markdown-preview-view.center-title h6 {
+.center-titles .inline-title,
+.markdown-source-view.center-titles .inline-title,
+.markdown-preview-view.center-titles .inline-title,
+.center-titles h1,
+.center-titles .cm-header-1,
+.center-titles h2,
+.center-titles .cm-header-2,
+.center-titles h3,
+.center-titles .cm-header-3,
+.center-titles h4,
+.center-titles .cm-header-4,
+.center-titles h5,
+.center-titles .cm-header-5,
+.center-titles h6,
+.center-titles .cm-header-6,
+.markdown-source-view.center-titles .cm-header,
+.markdown-preview-view.center-titles h1,
+.markdown-preview-view.center-titles h2,
+.markdown-preview-view.center-titles h3,
+.markdown-preview-view.center-titles h4,
+.markdown-preview-view.center-titles h5,
+.markdown-preview-view.center-titles h6 {
     text-align: center !important;
 }
 /* center icons */
-.center-title .pp-title-wrapper,
+.center-titles .pp-title-wrapper,
 .center-everything .pp-title-wrapper,
 .center-everything .icon-wrapper,
-.center-title .icon-wrapper {
+.center-titles .icon-wrapper {
     display: flex;
     padding-right: 28px;
     justify-content: center;
 }
 
 /* Center Paragraphs - FIXED for both views */
-.center-paragraph p,
-.center-paragraph .cm-line:not(.cm-header):not(.cm-formatting),
-.markdown-source-view.center-paragraph .cm-line:not(.cm-header):not(.cm-formatting),
-.markdown-preview-view.center-paragraph p {
+.center-paragraphs p,
+.center-paragraphs .cm-line:not(.cm-header):not(.cm-formatting),
+.markdown-source-view.center-paragraphs .cm-line:not(.cm-header):not(.cm-formatting),
+.markdown-preview-view.center-paragraphs p {
     text-align: center !important;
 }
 
 /* Center Lists - FIXED for both views */
-.center-list ul,
-.center-list ol,
-.center-list .cm-list,
-.markdown-source-view.center-list .cm-list-item,
-.markdown-preview-view.center-list ul,
-.markdown-preview-view.center-list ol {
+.center-lists ul,
+.center-lists ol,
+.center-lists .cm-list,
+.markdown-source-view.center-lists .cm-list-item,
+.markdown-preview-view.center-lists ul,
+.markdown-preview-view.center-lists ol {
     text-align: center !important;
     list-style-position: inside !important;
 }
 
-.center-list li,
-.center-list .cm-list-item,
-.markdown-source-view.center-list .cm-list-item,
-.markdown-preview-view.center-list li {
+.center-lists li,
+.center-lists .cm-list-item,
+.markdown-source-view.center-lists .cm-list-item,
+.markdown-preview-view.center-lists li {
     text-align: center !important;
 }
 
 /* Center Checklists - FIXED for both views */
-.center-checklist .task-list-item,
-.center-checklist .cm-list-item,
-.markdown-source-view.center-checklist .cm-list-item,
-.markdown-preview-view.center-checklist .task-list-item {
+.center-checklists .task-list-item,
+.center-checklists .cm-list-item,
+.markdown-source-view.center-checklists .cm-list-item,
+.markdown-preview-view.center-checklists .task-list-item {
     text-align: center !important;
     justify-content: center !important;
 }
 
-.center-checklist input[type="checkbox"],
-.markdown-source-view.center-checklist input[type="checkbox"],
-.markdown-preview-view.center-checklist .task-list-item-checkbox {
+.center-checklists input[type="checkbox"],
+.markdown-source-view.center-checklists input[type="checkbox"],
+.markdown-preview-view.center-checklists .task-list-item-checkbox {
     margin-left: auto !important;
     margin-right: auto !important;
     display: inline-block !important;
@@ -343,9 +343,9 @@
 
 /* Additional Live Preview fixes for CodeMirror */
 .cm-content.center-table,
-.cm-content.center-paragraph,
-.cm-content.center-list,
-.cm-content.center-checklist,
+.cm-content.center-paragraphs,
+.cm-content.center-lists,
+.cm-content.center-checklists,
 .cm-content.center-images {
     text-align: center !important;
 }
@@ -365,18 +365,18 @@
     text-align: center !important;
 }
 /* center metadata */
-:not(.metadata-no-actions, .metadata-no-title):is(.markdown-preview-view, .markdown-source-view):is(.center-metadata,.center-title,.center-everything) .metadata-properties-heading {
+:not(.metadata-no-actions, .metadata-no-title):is(.markdown-preview-view, .markdown-source-view):is(.center-metadata,.center-titles,.center-everything) .metadata-properties-heading {
     display: flex !important;
     justify-content: center !important;
     align-items: center !important;
 }
-:is(.center-metadata,.center-title,.center-everything) .metadata-properties-heading .collapse-indicator {  
+:is(.center-metadata,.center-titles,.center-everything) .metadata-properties-heading .collapse-indicator {  
     position: static !important;
     width: 24px !important;
     display: flex !important;
     justify-content: center !important;
 }
-:is(.markdown-preview-view, .markdown-source-view):is(.center-metadata,.center-title,.center-everything) .metadata-properties-heading::after {
+:is(.markdown-preview-view, .markdown-source-view):is(.center-metadata,.center-titles,.center-everything) .metadata-properties-heading::after {
     content: "" !important;
     width: 24px !important;
     display: block !important;

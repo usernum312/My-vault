@@ -9,7 +9,7 @@ cssclasses:
 Categories:
   - "[[002 Programing|Programming]]"
   - "[[important|important]]"
-  - "[[004 Meta/002 Archive/003 Assets/Categories/Tasks|Task]]"
+  - "[[Tasks|Task]]"
 ---
 ### Note About Quran
 - هل يمكن الحصول على قرآن كامل مجود عبر أكواد برمجية

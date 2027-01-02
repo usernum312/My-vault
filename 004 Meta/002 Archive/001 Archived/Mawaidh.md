@@ -15,8 +15,8 @@ link pages:
   - "[[التوبة]]"
 cssclasses:
   - dashboard
-  - center-paragraph
-  - center-title
+  - center-paragraphs
+  - center-titles
   - font-big
   - rm-blur
   - page-grid

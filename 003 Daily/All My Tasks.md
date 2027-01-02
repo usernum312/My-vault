@@ -1,7 +1,8 @@
 ---
 icon: lucide-list-todo
 link pages:
-  - "[[004 Meta/002 Archive/003 Assets/Categories/Tasks]]"
+  - "[[Tasks]]"
+  - "[[Daily Tasks]]"
 ---
 ![[Shd.jpg]]
 ![[Dua.jpg]]

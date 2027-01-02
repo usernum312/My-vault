@@ -16,7 +16,7 @@ This How to Take Smart Notes summary explains the slip-box or Zettelkasten metho
 
 # THE CONTENT
 
-![How to Take Smart Notes - Book summary|Artistic](https://readingraphics.com/wp-content/uploads/2021/11/How-to-Take-Smart-Notes-Book-summary.png)
+![How to Take Smart Notes - Book summary|Artistic](https://readingraphics.com/wp-content/uploads/2021/11/How-to-Take-Smart-Notes-Book-summary-1024x556.png)
 
 How to Take Smart Notes - Book summary
 

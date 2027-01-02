@@ -14,15 +14,16 @@ cssclasses:
   - pen-blue
   - IBM-Plex-Font
   - page-grid
-  - dashboard
   - center-everything
   - font-big
   - rm-blur
+  - list-cards
 ---
 ### Some Websites (Links)
 ![[My Tools]]
-- [[Improvements]]
+[[Improvements]]
 ### Some Website (Embedded)
 - ![[Book library]]
 - ![[Audio Extractor]]
-- ![[Web Translator]]
+
+![[Web Translator]]
